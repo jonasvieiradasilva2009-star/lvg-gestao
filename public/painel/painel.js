@@ -129,7 +129,8 @@ function telaTroca() {
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
     try {
-      await api.post('/senha', { atual: form.atual.value, nova: form.nova.value });
+      const r = await api.post('/senha', { atual: form.atual.value, nova: form.nova.value });
+      if (r?.token) guardarToken(r.token);
       operador.trocar_senha = false;
       toast('Senha alterada.', 'ok');
       telaLojas();

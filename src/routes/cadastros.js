@@ -27,6 +27,14 @@ const tentativas = new Map(); // chave -> { erros, bloqueadoAte }
 const MAX_ERROS = 5;
 const BLOQUEIO_MS = 5 * 60 * 1000;
 
+/** Remove entradas vencidas e limita o tamanho do mapa (descarta as mais antigas). */
+export function podarTentativas(mapa, max = 10000) {
+  const t = Date.now();
+  for (const [k, v] of mapa) if (v.bloqueadoAte <= t && t - (v.ultimo ?? 0) > BLOQUEIO_MS) mapa.delete(k);
+  while (mapa.size > max) mapa.delete(mapa.keys().next().value);
+}
+export const marcar = (erros, bloqueadoAte) => ({ erros, bloqueadoAte, ultimo: Date.now() });
+
 export function rotasPublicas(r) {
   // Usado pelo monitoramento (Cloudflare, scripts) para saber se o sistema está no ar.
   r.get('/saude', (_req, res) => res.json({ ok: true, versao: process.env.npm_package_version || null, hora: agora() }));
@@ -44,6 +52,7 @@ export function rotasPublicas(r) {
       const senha = String(req.body?.senha ?? '');
       if (!senha) falha('Senha é obrigatória');
       const chave = `${req.loja.id}|` + login.toLowerCase() + '|' + (req.ip || '');
+      podarTentativas(tentativas);
       const t = tentativas.get(chave);
       if (t && t.bloqueadoAte > Date.now()) {
         const min = Math.ceil((t.bloqueadoAte - Date.now()) / 60000);
@@ -52,12 +61,18 @@ export function rotasPublicas(r) {
       const u = db.prepare('SELECT * FROM usuarios WHERE login = ?').get(login);
       if (!u || !bcrypt.compareSync(senha, u.senha_hash)) {
         const erros = (t && t.bloqueadoAte <= Date.now() && t.bloqueadoAte ? 0 : t?.erros || 0) + 1;
-        tentativas.set(chave, { erros, bloqueadoAte: erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0 });
+        tentativas.set(chave, marcar(erros, erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0));
         throw new HttpError(401, 'Login ou senha inválidos');
       }
       if (!u.ativo) throw new HttpError(401, 'Usuário inativo');
       tentativas.delete(chave);
-      if (SAAS) tocarAcesso(req.loja.id);
+      if (SAAS) {
+        try {
+          tocarAcesso(req.loja.id);
+        } catch (e) {
+          console.error('  [ACESSO] falha ao registrar o último acesso:', e.message);
+        }
+      }
       res.json({ token: gerarToken(u, req.loja.id), usuario: publicoUsuario(u), permissoes: permissoesDe(u), modulos: MODULOS_EXTRAS });
     })
   );
@@ -264,12 +279,13 @@ export function rotasCadastros(r) {
       const senha = String(b.senha ?? '');
       if (!senha) falha('Senha do gerente é obrigatória');
       const chave = `${req.loja.id}|lib|` + login.toLowerCase() + '|' + (req.ip || '');
+      podarTentativas(tentativas);
       const t = tentativas.get(chave);
       if (t && t.bloqueadoAte > Date.now()) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.');
       const sup = db.prepare('SELECT * FROM usuarios WHERE login = ?').get(login);
       if (!sup || !sup.ativo || !bcrypt.compareSync(senha, sup.senha_hash)) {
         const erros = (t?.erros || 0) + 1;
-        tentativas.set(chave, { erros, bloqueadoAte: erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0 });
+        tentativas.set(chave, marcar(erros, erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0));
         throw new HttpError(400, 'Login ou senha do gerente inválidos');
       }
       tentativas.delete(chave);

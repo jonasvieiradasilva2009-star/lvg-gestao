@@ -204,3 +204,15 @@ test('token do painel e token sem loja não valem nas lojas', async () => {
   const semLoja = jwt.sign({ sub: 1 }, segredo, { expiresIn: '1h' });
   await erro(chamar(A, 'GET', '/api/auth/me', undefined, semLoja), 401, /Sessão inválida para esta loja/);
 });
+
+test('cada loja só vê as próprias vendas', async () => {
+  await ok(chamar(A, 'POST', '/api/caixa/abrir', { valor_inicial: 50 }, adminA));
+  const prod = await ok(chamar(A, 'POST', '/api/produtos', { codigo: 'VEND-A', nome: 'Produto venda A', preco_venda: 7, estoque: 10 }, adminA));
+  const v = await ok(chamar(A, 'POST', '/api/vendas', { itens: [{ produto_id: prod.id, quantidade: 1 }], pagamentos: [{ forma: 'DINHEIRO', valor: 7 }] }, adminA));
+  const naA = await ok(chamar(A, 'GET', '/api/vendas', undefined, adminA));
+  assert.ok(naA.some((x) => x.id === v.id));
+  const naB = await ok(chamar(B, 'GET', '/api/vendas', undefined, adminB));
+  assert.deepEqual(naB, []);
+  const caixaB = await ok(chamar(B, 'GET', '/api/caixa/atual', undefined, adminB));
+  assert.equal(caixaB, null);
+});

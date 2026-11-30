@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, st, DATA_DIR, lerConfig, comBanco, lojaAtual } from './db.js';
 import { SAAS } from './modo.js';
-import { listarLojas } from './central.js';
+import { listarLojas, copiarCentral } from './central.js';
 import { pastaLoja, usarLoja } from './lojas.js';
 import { agora, hoje, HttpError } from './util.js';
 
@@ -40,6 +40,18 @@ export function listarBackups(pasta = pastaBackup()) {
     });
 }
 
+/** Grava via `gerar(temp)` num arquivo temporário único e renomeia; remove o temporário se falhar. */
+async function gravarAtomico(gerar, destino) {
+  const temp = `${destino}.${process.pid}.${Date.now()}.parcial`;
+  try {
+    await gerar(temp);
+    fs.renameSync(temp, destino);
+  } catch (e) {
+    fs.rmSync(temp, { force: true });
+    throw e;
+  }
+}
+
 /** Faz o backup de hoje (substitui o de hoje, se houver) e apaga os excedentes. */
 export async function fazerBackup() {
   // No SaaS o backup é obrigatório e guarda sempre 30 cópias, seja qual for a configuração da loja.
@@ -50,9 +62,7 @@ export async function fazerBackup() {
     const nome = `pdv-${hoje()}.db`;
     const destino = path.join(pasta, nome);
     // Grava em arquivo temporário e renomeia: a pasta sincronizada nunca vê um arquivo pela metade.
-    const temp = destino + '.parcial';
-    await db.backup(temp);
-    fs.renameSync(temp, destino);
+    await gravarAtomico((temp) => db.backup(temp), destino);
     const manter = SAAS ? 30 : Math.max(1, Number(cfg.backup_manter) || 30);
     for (const a of listarBackups(pasta).slice(manter)) fs.rmSync(path.join(pasta, a.nome), { force: true });
     salvarStatus().run('backup_ultimo', agora());
@@ -64,6 +74,18 @@ export async function fazerBackup() {
     if (SAAS) throw new HttpError(500, 'Falha no backup. Tente novamente ou fale com o suporte.');
     throw e instanceof HttpError ? e : new HttpError(500, `Falha no backup: ${e.message}`);
   }
+}
+
+/** SaaS: cópia diária do central.db em DATA_DIR/backups-central (guarda 30). */
+export async function backupCentral() {
+  const pasta = path.join(DATA_DIR, 'backups-central');
+  fs.mkdirSync(pasta, { recursive: true });
+  const destino = path.join(pasta, `central-${hoje()}.db`);
+  if (fs.existsSync(destino)) return false;
+  await gravarAtomico((temp) => copiarCentral(temp), destino);
+  const antigos = fs.readdirSync(pasta).filter((n) => /^central-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort().reverse().slice(30);
+  for (const n of antigos) fs.rmSync(path.join(pasta, n), { force: true });
+  return true;
 }
 
 /** SaaS: backup de cada loja ativa, uma por vez; uma falha não impede as outras. */
@@ -91,12 +113,25 @@ export async function backupTodasLojas() {
       uso?.liberar();
     }
   }
+  try {
+    await backupCentral();
+  } catch (e) {
+    falhas++;
+    console.error(`  [BACKUP] central.db: ${e.message}`);
+  }
   return { ok, falhas };
 }
 
 /** Verifica periodicamente se o backup de hoje já foi feito. */
 export function iniciarBackupAutomatico() {
   const verificar = async () => {
+    try {
+      await verificarBackup();
+    } catch (e) {
+      console.error(`  [BACKUP] ${e.message}`);
+    }
+  };
+  const verificarBackup = async () => {
     if (SAAS) {
       const r = await backupTodasLojas();
       if (r.ok || r.falhas) console.log(`  Backup automático das lojas: ${r.ok} ok, ${r.falhas} falha(s)`);

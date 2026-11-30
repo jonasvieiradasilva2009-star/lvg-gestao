@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS operadores (
   senha_hash TEXT NOT NULL,
   ativo INTEGER NOT NULL DEFAULT 1,
   trocar_senha INTEGER NOT NULL DEFAULT 0,
-  criado_em TEXT NOT NULL
+  criado_em TEXT NOT NULL,
+  senha_alterada_em TEXT
 );
 CREATE TABLE IF NOT EXISTS eventos_painel (
   id INTEGER PRIMARY KEY,
@@ -45,6 +46,9 @@ export function central() {
     conexao.pragma('foreign_keys = ON');
     conexao.pragma('busy_timeout = 5000');
     conexao.exec(SQL_CENTRAL);
+    // Migração: central.db criado antes da coluna senha_alterada_em.
+    if (!conexao.prepare('PRAGMA table_info(operadores)').all().some((c) => c.name === 'senha_alterada_em'))
+      conexao.exec('ALTER TABLE operadores ADD COLUMN senha_alterada_em TEXT');
   }
   return conexao;
 }
@@ -80,6 +84,9 @@ export function registrarEvento(operadorId, lojaId, acao, detalhe = '') {
 const ultimoToque = new Map();
 
 /** Grava o último acesso da loja, no máximo uma vez por minuto. */
+/** Cópia consistente do banco central (usa a API de backup do SQLite). */
+export const copiarCentral = (destino) => central().backup(destino);
+
 export function tocarAcesso(lojaId) {
   const agoraMs = Date.now();
   if (agoraMs - (ultimoToque.get(lojaId) ?? 0) < 60_000) return;

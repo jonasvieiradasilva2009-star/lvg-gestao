@@ -8,6 +8,7 @@ import { SEGREDO } from '../auth.js';
 import { SAAS_DOMINIO, DATA_DIR } from '../modo.js';
 import { central, validarApelido, lojaPorId, listarLojas, registrarEvento } from '../central.js';
 import { criarBancoLoja, usarLoja, pastaLoja, senhaTemp } from '../lojas.js';
+import { podarTentativas, marcar } from './cadastros.js';
 import { h, falha, HttpError, int, texto, agora, validarNovaSenha } from '../util.js';
 
 // ---------- Limite de tentativas de login (mesma regra das lojas) ----------
@@ -19,6 +20,8 @@ const publicoOperador = (o) => ({ id: o.id, nome: o.nome, email: o.email, trocar
 
 // Enquanto a senha temporária não for trocada, só estas rotas funcionam.
 const LIVRES_SEM_TROCA = new Set(['GET /me', 'POST /senha']);
+
+const tokenPainel = (o) => jwt.sign({ sub: o.id, aud: 'painel', sv: o.senha_alterada_em ?? '' }, SEGREDO, { expiresIn: '12h' });
 
 /** Exige token com `aud: 'painel'` e operador ativo. */
 function autenticarPainel(req, _res, next) {
@@ -33,6 +36,7 @@ function autenticarPainel(req, _res, next) {
   if (payload.aud !== 'painel' || payload.lib) return next(new HttpError(401, 'Token inválido'));
   const o = central().prepare('SELECT * FROM operadores WHERE id = ?').get(payload.sub);
   if (!o || !o.ativo) return next(new HttpError(401, 'Operador inativo ou inexistente'));
+  if ((payload.sv ?? '') !== (o.senha_alterada_em ?? '')) return next(new HttpError(401, 'Sessão expirada. Entre novamente.'));
   req.operador = o;
   if (o.trocar_senha && !LIVRES_SEM_TROCA.has(`${req.method} ${req.path}`))
     return next(new HttpError(403, 'Troque a senha temporária antes de usar o painel', { trocar_senha: true }));
@@ -72,6 +76,7 @@ export function rotasPainel(r) {
       const senha = String(req.body?.senha ?? '');
       if (!senha) falha('Senha é obrigatória');
       const chave = 'painel|' + email.toLowerCase() + '|' + (req.ip || '');
+      podarTentativas(tentativas);
       const t = tentativas.get(chave);
       if (t && t.bloqueadoAte > Date.now()) {
         const min = Math.ceil((t.bloqueadoAte - Date.now()) / 60000);
@@ -80,12 +85,12 @@ export function rotasPainel(r) {
       const o = central().prepare('SELECT * FROM operadores WHERE email = ?').get(email);
       if (!o || !bcrypt.compareSync(senha, o.senha_hash)) {
         const erros = (t && t.bloqueadoAte <= Date.now() && t.bloqueadoAte ? 0 : t?.erros || 0) + 1;
-        tentativas.set(chave, { erros, bloqueadoAte: erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0 });
+        tentativas.set(chave, marcar(erros, erros >= MAX_ERROS ? Date.now() + BLOQUEIO_MS : 0));
         throw new HttpError(401, 'E-mail ou senha inválidos');
       }
       if (!o.ativo) throw new HttpError(401, 'Operador inativo');
       tentativas.delete(chave);
-      const token = jwt.sign({ sub: o.id, aud: 'painel' }, SEGREDO, { expiresIn: '12h' });
+      const token = tokenPainel(o);
       res.json({ token, operador: publicoOperador(o) });
     })
   );
@@ -101,8 +106,10 @@ export function rotasPainel(r) {
       const nova = String(req.body?.nova ?? '');
       if (!bcrypt.compareSync(atual, req.operador.senha_hash)) falha('Senha atual incorreta');
       validarNovaSenha(atual, nova);
-      central().prepare('UPDATE operadores SET senha_hash = ?, trocar_senha = 0 WHERE id = ?').run(bcrypt.hashSync(nova, 10), req.operador.id);
-      res.json({ ok: true });
+      // Troca invalida os tokens anteriores (claim sv); devolve um novo para a sessão atual seguir.
+      const sv = new Date().toISOString() + '|' + crypto.randomUUID();
+      central().prepare('UPDATE operadores SET senha_hash = ?, trocar_senha = 0, senha_alterada_em = ? WHERE id = ?').run(bcrypt.hashSync(nova, 10), sv, req.operador.id);
+      res.json({ ok: true, token: tokenPainel({ id: req.operador.id, senha_alterada_em: sv }) });
     })
   );
 
@@ -210,7 +217,9 @@ export function rotasPainel(r) {
     '/lojas/:id/backup',
     h(async (req, res) => {
       const loja = idLoja(req);
-      const temp = path.join(DATA_DIR, `backup-painel-${crypto.randomUUID()}.db`);
+      const pasta = path.join(DATA_DIR, 'tmp-painel');
+      fs.mkdirSync(pasta, { recursive: true });
+      const temp = path.join(pasta, `backup-painel-${crypto.randomUUID()}.db`);
       try {
         await naLoja(loja.id, (conn) => conn.backup(temp));
         registrarEvento(req.operador.id, loja.id, 'backup_loja', loja.apelido);

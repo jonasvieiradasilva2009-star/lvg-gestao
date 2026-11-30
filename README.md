@@ -55,6 +55,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 | `PORT` | `3000` | Porta HTTP |
 | `HOST` | `0.0.0.0` | Interface de rede |
 | `DATA_DIR` | `./data` | Pasta do banco (`pdv.db`) e do segredo JWT |
+| `TRUST_PROXY` | `loopback` | Quem é proxy confiável para ler o IP real do cliente (`X-Forwarded-For`). Aceita `loopback`, um número de proxies ou uma lista de CIDRs separada por vírgula. Atrás do Docker ou de outro proxy, ajuste para o IP real valer no bloqueio de tentativas de login |
 | `JWT_SECRET` | gerado e salvo em `data/.jwt_secret` | Segredo dos tokens de login |
 | `SEED_DEMO` | `1` | Use `0` para começar sem os dados de demonstração |
 
@@ -141,6 +142,7 @@ O sistema faz **uma cópia por dia automaticamente** enquanto estiver ligado e g
 | `LOJAS_ABERTAS` | `50` | Quantas lojas ficam com o banco aberto ao mesmo tempo (opcional) |
 | `PORT` | `3000` | Porta HTTP |
 | `DATA_DIR` | `./data` | Pasta onde ficam todos os dados |
+| `TRUST_PROXY` | `loopback` | Proxy confiável (`loopback`, número ou lista de CIDRs). Atrás do Docker ou de outro proxy, defina para que o IP real do cliente valha no bloqueio de tentativas de login |
 
 ### Onde ficam os dados
 
@@ -152,6 +154,8 @@ data/
         ├── pdv.db        banco da loja
         └── backups/      cópias diárias da loja
 ```
+
+O `central.db` também tem cópia diária automática, em `data/backups-central/central-AAAA-MM-DD.db` (guarda as 30 mais recentes).
 
 ### Passo a passo
 
@@ -167,6 +171,15 @@ data/
    ```
    O comando mostra uma **senha temporária, uma única vez**. Anote. A troca da senha é obrigatória no primeiro acesso.
 4. **Crie a primeira loja:** entre em `https://painel.seudominio.com.br`, faça login e use **Nova loja** (razão social, nome fantasia, CNPJ, apelido do endereço e nome e login do administrador). A loja fica disponível em `https://apelido.seudominio.com.br`. No painel você também pode **suspender** e **reativar** lojas, gerar **nova senha do administrador** da loja e **baixar o backup** dela.
+
+### Proteja o painel com Cloudflare Access
+
+O painel controla **todas** as lojas. Além da senha, proteja `painel.seudominio.com.br` com o **Cloudflare Access**: no Cloudflare, vá em **Zero Trust → Access → Applications**, adicione uma aplicação para `painel.seudominio.com.br` e crie uma política que permita **somente o seu e-mail**. O plano gratuito atende.
+
+### Restaurar um backup (SaaS)
+
+- **Uma loja:** pare o servidor, substitua `lojas/<id>/pdv.db` pela cópia escolhida (de `lojas/<id>/backups/`), apague `pdv.db-wal` e `pdv.db-shm` dessa pasta e inicie o servidor de novo.
+- **Banco central:** o mesmo, com `central.db` e a cópia de `backups-central/`; apague `central.db-wal` e `central.db-shm`.
 
 ### Testar no seu computador
 
@@ -185,7 +198,7 @@ No SaaS, o `/api/saude` precisa ser chamado **no endereço de uma loja ativa** (
 
 ### Avisos
 
-- **Os backups ficam no mesmo servidor** das lojas. Se o servidor se perder, os backups se perdem junto. O backup fora do servidor é a próxima etapa e ainda não existe; por enquanto, baixe cópias pelo painel.
+- **Todos os backups (das lojas e do `central.db`) ficam no mesmo servidor.** Se o servidor se perder, os backups se perdem junto. O backup fora do servidor é a próxima etapa e ainda não existe. Até lá, **sincronize a pasta `DATA_DIR` para fora do servidor** (por exemplo com `rclone` para o Cloudflare R2 ou Google Drive) e/ou baixe cópias pelo painel.
 - O servidor roda como **um único processo**; não rode duas cópias apontando para a mesma pasta de dados.
 - No SaaS, a escolha de pasta de backup (OneDrive etc.) não existe: o backup é gerenciado pelo provedor.
 

@@ -400,6 +400,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 **Variáveis de ambiente:**
 - `PORT` (padrão 3000) e `HOST` (padrão 0.0.0.0).
 - `DATA_DIR` (padrão ./data).
+- `TRUST_PROXY` (padrão `loopback`): quem é proxy confiável para o `X-Forwarded-For`. Aceita `loopback`, um número ou uma lista de CIDRs. Atrás do Docker ou de outro proxy, defina-o para que o IP real do cliente seja usado no bloqueio de tentativas de login.
 - `JWT_SECRET`.
 - `SEED_DEMO` (0 para começar sem dados de demonstração).
 - `MODO` (`local` por padrão; `saas` liga o modo de várias lojas). No SaaS, `SAAS_DOMINIO` (ex.: `seudominio.com.br`) é obrigatória e `LOJAS_ABERTAS` (padrão 50) limita os bancos abertos ao mesmo tempo.
@@ -408,6 +409,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 |---|---|---|
 | `PORT` / `HOST` | 3000 / 0.0.0.0 | Porta e interface |
 | `DATA_DIR` | ./data | Pasta de dados |
+| `TRUST_PROXY` | loopback | Proxy confiável (`loopback`, número ou CIDRs); atrás do Docker/outro proxy, ajuste para o IP real valer no bloqueio de login |
 | `JWT_SECRET` | gerado | Segredo dos tokens |
 | `SEED_DEMO` | 1 | 0 = sem dados de demonstração |
 | `MODO` | local | `saas` = várias lojas por subdomínio |

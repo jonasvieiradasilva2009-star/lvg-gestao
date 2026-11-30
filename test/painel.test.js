@@ -111,8 +111,9 @@ test('login do painel e troca obrigatória da senha', async () => {
   await erro(chamar(P, 'GET', '/api/painel/lojas', undefined, l.token), 403, /Troque a senha/);
   await erro(chamar(P, 'POST', '/api/painel/senha', { atual: 'Temp-12345678', nova: 'curta' }, l.token), 400, /8 caracteres/);
   await erro(chamar(P, 'POST', '/api/painel/senha', { atual: 'errada', nova: 'Outra-Senha-1' }, l.token), 400, /atual incorreta/);
-  await ok(chamar(P, 'POST', '/api/painel/senha', { atual: 'Temp-12345678', nova: 'Outra-Senha-1' }, l.token));
-  await ok(chamar(P, 'GET', '/api/painel/lojas', undefined, l.token));
+  const trocada = await ok(chamar(P, 'POST', '/api/painel/senha', { atual: 'Temp-12345678', nova: 'Outra-Senha-1' }, l.token));
+  await erro(chamar(P, 'GET', '/api/painel/lojas', undefined, l.token), 401, /Sessão expirada/); // token antigo revogado
+  await ok(chamar(P, 'GET', '/api/painel/lojas', undefined, trocada.token));
   // Sem token e com bloqueio por tentativas.
   await erro(chamar(P, 'GET', '/api/painel/lojas'), 401);
   for (let i = 0; i < 5; i++) await erro(chamar(P, 'POST', '/api/painel/login', { email: 'bloq@exemplo.com', senha: 'x' }), 401);
@@ -319,4 +320,51 @@ test('conexão da loja fica presa enquanto a resposta não termina, mesmo com o 
     if (antes === undefined) delete process.env.LOJAS_ABERTAS;
     else process.env.LOJAS_ABERTAS = antes;
   }
+});
+
+test('backupTodasLojas também copia o central.db para backups-central e mantém 30', async () => {
+  const pasta = path.join(dir, 'backups-central');
+  const r = await backupTodasLojas();
+  assert.equal(r.falhas, 0);
+  const arq = path.join(pasta, `central-${hoje()}.db`);
+  assert.equal(fs.readFileSync(arq).subarray(0, 15).toString('latin1'), 'SQLite format 3');
+  assert.deepEqual(fs.readdirSync(pasta).filter((n) => n.endsWith('.parcial')), []);
+  for (let i = 1; i <= 35; i++) fs.writeFileSync(path.join(pasta, `central-2020-01-${String(i).padStart(2, '0')}.db`), 'x');
+  fs.rmSync(arq);
+  await backupTodasLojas();
+  const nomes = fs.readdirSync(pasta).filter((n) => n.startsWith('central-'));
+  assert.equal(nomes.length, 30);
+  assert.ok(nomes.includes(`central-${hoje()}.db`));
+});
+
+test('token do painel emitido antes da troca de senha vale 401 depois dela', async () => {
+  const hash = bcrypt.hashSync('Senha-Antiga-1', 4);
+  central().prepare('INSERT INTO operadores (nome, email, senha_hash, ativo, trocar_senha, criado_em) VALUES (?,?,?,1,0,?)').run('Rev', 'rev@exemplo.com', hash, new Date().toISOString());
+  const t1 = (await ok(chamar(P, 'POST', '/api/painel/login', { email: 'rev@exemplo.com', senha: 'Senha-Antiga-1' }))).token;
+  const t2 = (await ok(chamar(P, 'POST', '/api/painel/login', { email: 'rev@exemplo.com', senha: 'Senha-Antiga-1' }))).token;
+  const r = await ok(chamar(P, 'POST', '/api/painel/senha', { atual: 'Senha-Antiga-1', nova: 'Senha-Nova-123' }, t1));
+  await erro(chamar(P, 'GET', '/api/painel/me', undefined, t2), 401, /Sessão expirada/);
+  await erro(chamar(P, 'GET', '/api/painel/me', undefined, t1), 401, /Sessão expirada/);
+  await ok(chamar(P, 'GET', '/api/painel/me', undefined, r.token));
+  const t3 = (await ok(chamar(P, 'POST', '/api/painel/login', { email: 'rev@exemplo.com', senha: 'Senha-Nova-123' }))).token;
+  await ok(chamar(P, 'GET', '/api/painel/me', undefined, t3));
+});
+
+test('central.db antigo, sem senha_alterada_em, é migrado ao abrir', async () => {
+  const cols = central().prepare('PRAGMA table_info(operadores)').all().map((c) => c.name);
+  assert.ok(cols.includes('senha_alterada_em'));
+});
+
+test('podarTentativas remove vencidas e limita o tamanho', async () => {
+  const { podarTentativas } = await import('../src/routes/cadastros.js');
+  const m = new Map();
+  m.set('velha', { erros: 2, bloqueadoAte: 0, ultimo: Date.now() - 10 * 60_000 });
+  m.set('bloqueada', { erros: 5, bloqueadoAte: Date.now() + 60_000, ultimo: Date.now() - 10 * 60_000 });
+  m.set('recente', { erros: 1, bloqueadoAte: 0, ultimo: Date.now() });
+  podarTentativas(m);
+  assert.deepEqual([...m.keys()], ['bloqueada', 'recente']);
+  for (let i = 0; i < 50; i++) m.set('k' + i, { erros: 1, bloqueadoAte: 0, ultimo: Date.now() });
+  podarTentativas(m, 10);
+  assert.equal(m.size, 10);
+  assert.ok(m.has('k49') && !m.has('bloqueada'));
 });

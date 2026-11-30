@@ -14,12 +14,26 @@ import { rotasFiscal } from './routes/fiscal.js';
 import { iniciarBackupAutomatico } from './backup.js';
 import { rotasPainel } from './routes/painel.js';
 import { resolverHost } from './tenant.js';
+import { SAAS, DATA_DIR } from './modo.js';
+import fs from 'node:fs';
+
+/** SaaS: apaga temporários de download de backup do painel deixados por uma queda do servidor. */
+function limparTmpPainel() {
+  const pasta = path.join(DATA_DIR, 'tmp-painel');
+  try {
+    for (const n of fs.readdirSync(pasta)) fs.rmSync(path.join(pasta, n), { force: true });
+  } catch {
+    /* pasta ainda não existe */
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback');
+// TRUST_PROXY: 'loopback' (padrão), número de proxies ou lista de CIDRs, como o Express aceita.
+const TRUST_PROXY = (process.env.TRUST_PROXY ?? '').trim() || 'loopback';
+app.set('trust proxy', /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : TRUST_PROXY === 'true' ? true : TRUST_PROXY === 'false' ? false : TRUST_PROXY.includes(',') ? TRUST_PROXY.split(',').map((x) => x.trim()) : TRUST_PROXY);
 
 // Política de conteúdo: só carrega código do próprio sistema. Imagens e estilos https são
 // permitidos por causa do DANFE NFC-e, que vem do servidor da Focus NFe.
@@ -123,6 +137,7 @@ if (ehPrincipal) {
     }
     console.log('  Não feche esta janela enquanto estiver usando o sistema.');
     console.log('');
+    if (SAAS) limparTmpPainel();
     iniciarBackupAutomatico();
   });
   srv.on('error', (e) => {
