@@ -71,7 +71,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 1: banco por contexto (`abrirBanco`, Proxy, `st`)
+### Task 1 (Tarefa 1): banco por contexto (`abrirBanco`, Proxy, `st`)
 
 **Arquivos:**
 - Criar: `src/modo.js`.
@@ -105,7 +105,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 2: banco central e cache de lojas
+### Task 2 (Tarefa 2): banco central e cache de lojas
 
 **Arquivos:**
 - Criar: `src/central.js`, `src/lojas.js`.
@@ -145,7 +145,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 3: loja pelo endereço, tokens com loja e rotas das lojas no SaaS
+### Task 3 (Tarefa 3): loja pelo endereço, tokens com loja e rotas das lojas no SaaS
 
 **Arquivos:**
 - Criar: `src/tenant.js`.
@@ -197,7 +197,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 4: API do painel e script do primeiro operador
+### Task 4 (Tarefa 4): API do painel e script do primeiro operador
 
 **Arquivos:**
 - Criar: `src/routes/painel.js`, `scripts/painel-operador.js`.
@@ -240,7 +240,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 5: backup automático por loja no SaaS
+### Task 5 (Tarefa 5): backup automático por loja no SaaS
 
 **Arquivos:**
 - Alterar: `src/backup.js`, `src/server.js` (chamada de início).
@@ -262,7 +262,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 6: telas (login da loja, configurações e painel)
+### Task 6 (Tarefa 6): telas (login da loja, configurações e painel)
 
 **Arquivos:**
 - Alterar: `public/js/app.js` (`telaLogin`, linha 67; tratamento de `loja_suspensa`), `public/js/pages/config.js` (linhas 26–34 e 100).
@@ -293,7 +293,7 @@ Os itens abaixo não estão escritos no projeto, mas quebram o uso real se falha
 
 ---
 
-### Tarefa 7: documentação, versão e pacote
+### Task 7 (Tarefa 7): documentação, versão e pacote
 
 **Arquivos:**
 - Alterar: `package.json` (`2.0.0`), `README.md` (nova seção "Modo SaaS"), `PDV-WEB-CRIACAO.md` (situação, novidades da 2.0, estrutura de pastas, tabela de rotas do painel, variáveis `MODO`, `SAAS_DOMINIO`, `LOJAS_ABERTAS`).
