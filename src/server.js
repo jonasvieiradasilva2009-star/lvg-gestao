@@ -1,0 +1,109 @@
+// Servidor HTTP: Express, segurança, rotas da API e arquivos estáticos.
+import express from 'express';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import './db.js';
+import { autenticar } from './auth.js';
+import { HttpError } from './util.js';
+import { rotasPublicas, rotasCadastros } from './routes/cadastros.js';
+import { rotasOperacoes } from './routes/operacoes.js';
+import { rotasGestao } from './routes/gestao.js';
+import { rotasCompras } from './routes/compras.js';
+import { rotasFiscal } from './routes/fiscal.js';
+import { iniciarBackupAutomatico } from './backup.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 'loopback');
+
+// Política de conteúdo: só carrega código do próprio sistema. Imagens e estilos https são
+// permitidos por causa do DANFE NFC-e, que vem do servidor da Focus NFe.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https:",
+  "img-src 'self' data: https:",
+  "font-src 'self' data: https:",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self' https:",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Atrás do Cloudflare (HTTPS), o navegador passa a exigir HTTPS neste endereço.
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
+
+const api = express.Router();
+api.use(express.json({ limit: '5mb' }));
+rotasPublicas(api);
+api.use(autenticar);
+rotasCadastros(api);
+rotasOperacoes(api);
+rotasGestao(api);
+rotasCompras(api);
+rotasFiscal(api);
+api.use((_req, _res, next) => next(new HttpError(404, 'Rota não encontrada')));
+
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+}, api);
+
+app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
+
+// Tratamento de erros: sempre { erro: "mensagem" }.
+app.use((err, _req, res, _next) => {
+  let status = err.status || err.statusCode || 500;
+  let erro = err.message || 'Erro interno';
+  if (err.type === 'entity.parse.failed') {
+    status = 400;
+    erro = 'JSON inválido';
+  } else if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    status = 400;
+    erro = 'Já existe um registro com este valor (' + (err.message.split(': ')[1] || 'campo único') + ')';
+  } else if (String(err.code || '').startsWith('SQLITE_CONSTRAINT')) {
+    status = 400;
+    erro = 'Operação inválida: registro relacionado inexistente ou em uso';
+  } else if (status >= 500 && !(err instanceof HttpError)) {
+    console.error(err);
+    erro = 'Erro interno no servidor';
+  }
+  res.status(status).json({ erro, ...(status < 500 && err.extra ? err.extra : {}) });
+});
+
+const ehPrincipal = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (ehPrincipal) {
+  const PORT = Number(process.env.PORT) || 3000;
+  const HOST = process.env.HOST || '0.0.0.0';
+  const srv = app.listen(PORT, HOST, () => {
+    console.log('');
+    console.log('  PDV Web rodando!');
+    console.log(`  Neste computador:  http://localhost:${PORT}`);
+    for (const lista of Object.values(os.networkInterfaces())) {
+      for (const i of lista || []) {
+        if (i.family === 'IPv4' && !i.internal) console.log(`  Na rede:           http://${i.address}:${PORT}`);
+      }
+    }
+    console.log('  Não feche esta janela enquanto estiver usando o sistema.');
+    console.log('');
+    iniciarBackupAutomatico();
+  });
+  srv.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') console.error(`\n  A porta ${PORT} já está em uso. Feche a outra janela do sistema ou use outra porta (PORT=3001).\n`);
+    else console.error(e);
+    process.exit(1);
+  });
+}
