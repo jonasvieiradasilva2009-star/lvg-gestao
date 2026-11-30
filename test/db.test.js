@@ -89,6 +89,9 @@ test('validarApelido aceita "padaria-sol" e recusa "ab", "-x-", "Painel", "a_b"'
   assert.equal(validarApelido('padaria-sol'), 'padaria-sol');
   assert.equal(validarApelido('Padaria-Sol'), 'padaria-sol');
   for (const ruim of ['ab', '-x-', 'a_b']) assert.throws(() => validarApelido(ruim), /Endereço inválido/);
+  for (const r of ['painel', 'www', 'api', 'admin', 'app', 'static', 'mail']) assert.throws(() => validarApelido(r), /reservado/);
+  assert.equal(validarApelido('demo'), 'demo');
+  assert.equal(validarApelido('teste'), 'teste');
   assert.throws(() => validarApelido('Painel'), /reservado/);
 });
 

@@ -55,10 +55,7 @@ export function fecharCentral() {
   conexao = null;
 }
 
-const RESERVADOS = new Set([
-  'painel', 'www', 'api', 'admin', 'app', 'mail', 'ftp', 'static', 'assets', 'suporte', 'ajuda',
-  'login', 'cadastro', 'central', 'localhost', 'teste', 'test', 'demo',
-]);
+const RESERVADOS = new Set(['painel', 'www', 'api', 'admin', 'app', 'static', 'mail']);
 
 /** Normaliza (minúsculas) e valida o apelido usado como subdomínio da loja. */
 export function validarApelido(apelido) {
