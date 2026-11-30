@@ -6,6 +6,13 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["start"],
       "port": 3000
+    },
+    {
+      "name": "pdv-saas-teste",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set MODO=saas&& set SAAS_DOMINIO=localhost&& set PORT=3100&& set DATA_DIR=C:\\Users\\Melissa\\AppData\\Local\\Temp\\claude\\b103e3c9296adefb\\6d388790-5fbb-42b2-8cf8-e7ec58ddc80f\\scratchpad\\saas-ui2&& node src/server.js"],
+      "port": 3100,
+      "url": "http://painel.localhost:3100"
     }
   ]
 }
