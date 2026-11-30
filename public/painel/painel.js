@@ -142,6 +142,8 @@ function telaTroca() {
 }
 
 // ---------- Lojas ----------
+/** Endereço da loja no mesmo protocolo/porta do painel (em dev: http e porta); sem host painel.*, usa o da API. */
+const enderecoLoja = (l) => (location.host.startsWith('painel.') ? `${location.protocol}//${l.apelido}.${location.host.replace(/^painel./, '')}` : l.endereco);
 const tamanho = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
 const CAMPOS_LOJA = [
@@ -197,14 +199,14 @@ async function telaLojas() {
   const desenhar = () => {
     lista.innerHTML = tabela(
       [
-        { titulo: 'Loja', render: (l) => `<b>${esc(l.nome)}</b><br><span class="muted">${esc(l.endereco)}</span>` },
+        { titulo: 'Loja', render: (l) => `<b>${esc(l.nome)}</b><br><span class="muted">${esc(enderecoLoja(l))}</span>` },
         { titulo: 'Situação', render: (l) => `<span class="badge ${l.status === 'ativa' ? 'ok' : 'danger'}">${l.status === 'ativa' ? 'Ativa' : 'Suspensa'}</span>` },
         { titulo: 'Criada em', render: (l) => dataBR(l.criada_em) },
         { titulo: 'Tamanho', classe: 'num', render: (l) => tamanho(l.tamanho) },
         {
           titulo: '',
           render: (l) => `<div class="acoes">
-            <a class="btn btn-sm" href="${esc(l.endereco)}" target="_blank" rel="noopener">Abrir</a>
+            <a class="btn btn-sm" href="${esc(enderecoLoja(l))}" target="_blank" rel="noopener">Abrir</a>
             <button class="btn btn-sm" data-acao="${l.status === 'ativa' ? 'suspender' : 'reativar'}" data-id="${l.id}">${l.status === 'ativa' ? 'Suspender' : 'Reativar'}</button>
             <button class="btn btn-sm" data-acao="senha" data-id="${l.id}">Nova senha</button>
             <button class="btn btn-sm" data-acao="backup" data-id="${l.id}">Baixar cópia</button>
@@ -257,7 +259,7 @@ async function telaLojas() {
     await carregar();
     await mostrarSenha({
       titulo: 'Loja criada',
-      texto: `Primeiro acesso de <b>${esc(r.loja.nome)}</b> em <b>${esc(r.loja.endereco)}</b>. A senha precisa ser trocada no primeiro login.`,
+      texto: `Primeiro acesso de <b>${esc(r.loja.nome)}</b> em <b>${esc(enderecoLoja(r.loja))}</b>. A senha precisa ser trocada no primeiro login.`,
       login,
       senha: r.senha_temporaria,
     });

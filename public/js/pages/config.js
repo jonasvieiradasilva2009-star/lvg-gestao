@@ -117,7 +117,7 @@ export default async function (el) {
       const s = await api.get('/backup/status');
       el.querySelector('[data-status]').innerHTML = `
         ${s.erro ? `<div class="aviso danger">Último erro de backup: ${esc(s.erro)}</div>` : ''}
-        ${!s.automatico ? '<div class="aviso warn">O backup automático está desligado.</div>' : ''}
+        ${!s.automatico && !saas ? '<div class="aviso warn">O backup automático está desligado.</div>' : ''}
         <div class="grid ${saas ? '' : 'grid-2'}">
           <div class="kpi"><span class="rotulo">Último backup</span><span class="valor" style="font-size:18px">${s.ultimo ? dataHoraBR(s.ultimo) : 'Nunca'}</span></div>
           ${saas ? '' : `<div class="kpi"><span class="rotulo">Pasta</span><span class="mono" style="word-break:break-all">${esc(s.pasta)}</span></div>`}
