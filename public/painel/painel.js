@@ -143,7 +143,7 @@ function telaTroca() {
 
 // ---------- Lojas ----------
 /** Endereço da loja no mesmo protocolo/porta do painel (em dev: http e porta); sem host painel.*, usa o da API. */
-const enderecoLoja = (l) => (location.host.startsWith('painel.') ? `${location.protocol}//${l.apelido}.${location.host.replace(/^painel./, '')}` : l.endereco);
+const enderecoLoja = (l) => (location.host.startsWith('painel.') ? `${location.protocol}//${l.apelido}.${location.host.replace(/^painel\./, '')}` : l.endereco);
 const tamanho = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
 const CAMPOS_LOJA = [
