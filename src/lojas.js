@@ -17,7 +17,8 @@ const arquivoLoja = (id) => path.join(pastaLoja(id), 'pdv.db');
 const cache = new Map();
 let relogio = 0;
 
-function senhaTemp() {
+/** Senha temporária de 12 caracteres alfanuméricos. */
+export function senhaTemp() {
   let s = '';
   while (s.length < 12) s += crypto.randomBytes(12).toString('base64url').replace(/[-_]/g, '');
   return s.slice(0, 12);

@@ -18,7 +18,7 @@ function carregarSegredo() {
   fs.writeFileSync(arq, s, { mode: 0o600 });
   return s;
 }
-const SEGREDO = carregarSegredo();
+export const SEGREDO = carregarSegredo();
 
 /** Permissões que o admin pode dar a um usuário ou que um gerente pode liberar na hora. */
 export const MODULOS_EXTRAS = {

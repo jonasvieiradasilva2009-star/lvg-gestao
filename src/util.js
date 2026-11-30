@@ -59,6 +59,13 @@ export function texto(v, nome, { obrigatorio = false, max = 500 } = {}) {
   return s;
 }
 
+/** Regras da nova senha (troca pelo próprio usuário): tamanho, diferente da atual e não óbvia. */
+export function validarNovaSenha(atual, nova) {
+  if (nova.length < 8) falha('A nova senha deve ter pelo menos 8 caracteres');
+  if (nova === atual) falha('A nova senha deve ser diferente da atual');
+  if (['admin123', '12345678', 'password', 'senha123'].includes(nova.toLowerCase())) falha('Essa senha é fácil demais de adivinhar');
+}
+
 export function umDe(v, nome, lista) {
   if (!lista.includes(v)) falha(`${nome} inválido`);
   return v;

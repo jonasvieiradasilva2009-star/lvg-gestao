@@ -2,7 +2,7 @@
 import bcrypt from 'bcryptjs';
 import { db, sa, lerConfig, CONFIG_PADRAO } from '../db.js';
 import { gerarToken, exigir, permissoesDe, extrasDe, gerarLiberacao, LIBERACAO_SEGUNDOS, MODULOS_EXTRAS } from '../auth.js';
-import { h, falha, HttpError, num, int, idOpc, texto, umDe, r2, r3, agora, bool } from '../util.js';
+import { h, falha, HttpError, num, int, idOpc, texto, umDe, r2, r3, agora, bool, validarNovaSenha } from '../util.js';
 import { fazerBackup, listarBackups, pastaBackup, validarPasta } from '../backup.js';
 import { MODO, SAAS } from '../modo.js';
 import { tocarAcesso } from '../central.js';
@@ -298,9 +298,7 @@ export function rotasCadastros(r) {
       const nova = String(req.body?.nova ?? '');
       const u = db.prepare('SELECT senha_hash FROM usuarios WHERE id = ?').get(req.usuario.id);
       if (!bcrypt.compareSync(atual, u.senha_hash)) falha('Senha atual incorreta');
-      if (nova.length < 8) falha('A nova senha deve ter pelo menos 8 caracteres');
-      if (nova === atual) falha('A nova senha deve ser diferente da atual');
-      if (['admin123', '12345678', 'password', 'senha123'].includes(nova.toLowerCase())) falha('Essa senha é fácil demais de adivinhar');
+      validarNovaSenha(atual, nova);
       db.prepare('UPDATE usuarios SET senha_hash = ?, trocar_senha = 0 WHERE id = ?').run(bcrypt.hashSync(nova, 10), req.usuario.id);
       res.json({ ok: true });
     })

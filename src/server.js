@@ -12,6 +12,7 @@ import { rotasGestao } from './routes/gestao.js';
 import { rotasCompras } from './routes/compras.js';
 import { rotasFiscal } from './routes/fiscal.js';
 import { iniciarBackupAutomatico } from './backup.js';
+import { rotasPainel } from './routes/painel.js';
 import { resolverHost } from './tenant.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -65,8 +66,9 @@ const semCache = (_req, res, next) => {
 const rotaInexistente = (_req, _res, next) => next(new HttpError(404, 'Rota não encontrada'));
 
 // Painel do dono (host painel.<domínio>): nunca usa banco de loja.
-// A API do painel (Tarefa 4) entra no lugar de `apiPainel`.
 const apiPainel = express.Router();
+apiPainel.use(express.json({ limit: '1mb' }));
+rotasPainel(apiPainel);
 apiPainel.use(rotaInexistente);
 const painel = express.Router();
 painel.use('/api/painel', semCache, apiPainel);

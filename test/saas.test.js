@@ -189,7 +189,8 @@ test('GET /config no SaaS não devolve chaves backup_', async () => {
 
 test('painel: /api/painel só existe no host do painel e o painel não usa banco de loja', async () => {
   await erro(chamar(A, 'GET', '/api/painel/lojas', undefined, adminA), 404, /Rota não encontrada/);
-  await erro(chamar('painel.localhost', 'GET', '/api/painel/lojas'), 404, /Rota não encontrada/);
+  await erro(chamar('painel.localhost', 'GET', '/api/painel/lojas'), 401, /Não autenticado/);
+  await erro(chamar('painel.localhost', 'GET', '/api/painel/nada'), 401);
   await erro(chamar('painel.localhost', 'GET', '/api/produtos', undefined, adminA), 404);
 });
 
