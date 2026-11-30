@@ -126,6 +126,69 @@ O sistema faz **uma cópia por dia automaticamente** enquanto estiver ligado e g
 
 **Para restaurar:** feche o sistema, renomeie `data\pdv.db` para `pdv-antigo.db` (apague também `pdv.db-wal` e `pdv.db-shm`, se existirem), copie a cópia escolhida para `data` com o nome `pdv.db` e inicie de novo.
 
+## Modo SaaS (várias lojas)
+
+É para quem quer **hospedar o sistema para várias lojas** no mesmo servidor. Cada loja ganha o seu endereço (`apelido.seudominio.com.br`), o seu próprio banco de dados e os seus próprios usuários, sem ver nada das outras. Um painel do dono (`painel.seudominio.com.br`) cria e controla as lojas.
+
+**O modo local (uma loja só, no computador da loja) continua sendo o padrão e funciona exatamente como antes.** Nada muda para quem não ligar o modo SaaS.
+
+### Variáveis
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `MODO` | `local` | Use `saas` para ligar o modo de várias lojas |
+| `SAAS_DOMINIO` | (obrigatória no SaaS) | Seu domínio, ex.: `seudominio.com.br` |
+| `LOJAS_ABERTAS` | `50` | Quantas lojas ficam com o banco aberto ao mesmo tempo (opcional) |
+| `PORT` | `3000` | Porta HTTP |
+| `DATA_DIR` | `./data` | Pasta onde ficam todos os dados |
+
+### Onde ficam os dados
+
+```
+data/
+├── central.db            lojas, operadores do painel e registro de ações
+└── lojas/
+    └── <id da loja>/
+        ├── pdv.db        banco da loja
+        └── backups/      cópias diárias da loja
+```
+
+### Passo a passo
+
+1. **DNS no Cloudflare:** crie **um único registro curinga** `*.seudominio.com.br` apontando para o servidor. O `painel.seudominio.com.br` já é coberto por ele. O certificado HTTPS para o curinga de primeiro nível (`*.seudominio.com.br`) está incluído no plano gratuito.
+2. **Inicie o sistema** com as variáveis, por exemplo:
+   ```bash
+   MODO=saas SAAS_DOMINIO=seudominio.com.br npm start
+   ```
+   No Windows (PowerShell): `$env:MODO='saas'; $env:SAAS_DOMINIO='seudominio.com.br'; npm start`
+3. **Crie o primeiro operador do painel:**
+   ```bash
+   npm run painel:operador -- --email voce@seudominio.com.br --nome "Seu nome"
+   ```
+   O comando mostra uma **senha temporária, uma única vez**. Anote. A troca da senha é obrigatória no primeiro acesso.
+4. **Crie a primeira loja:** entre em `https://painel.seudominio.com.br`, faça login e use **Nova loja** (razão social, nome fantasia, CNPJ, apelido do endereço e nome e login do administrador). A loja fica disponível em `https://apelido.seudominio.com.br`. No painel você também pode **suspender** e **reativar** lojas, gerar **nova senha do administrador** da loja e **baixar o backup** dela.
+
+### Testar no seu computador
+
+Sem DNS nem domínio: `localhost` e seus subdomínios abrem direto no navegador.
+
+```bash
+MODO=saas SAAS_DOMINIO=localhost npm start
+```
+
+- Painel: http://painel.localhost:3000
+- Loja: `http://<apelido>.localhost:3000`
+
+### Monitoramento
+
+No SaaS, o `/api/saude` precisa ser chamado **no endereço de uma loja ativa** (ex.: `https://apelido.seudominio.com.br/api/saude`). No endereço do painel ele não existe.
+
+### Avisos
+
+- **Os backups ficam no mesmo servidor** das lojas. Se o servidor se perder, os backups se perdem junto. O backup fora do servidor é a próxima etapa e ainda não existe; por enquanto, baixe cópias pelo painel.
+- O servidor roda como **um único processo**; não rode duas cópias apontando para a mesma pasta de dados.
+- No SaaS, a escolha de pasta de backup (OneDrive etc.) não existe: o backup é gerenciado pelo provedor.
+
 ## Segurança em produção
 
 Para acessar pela internet, publique atrás de **HTTPS**, usando um proxy como Nginx, Caddy ou Cloudflare Tunnel. Também defina `JWT_SECRET`.

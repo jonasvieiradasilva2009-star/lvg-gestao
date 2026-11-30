@@ -1,6 +1,6 @@
 {
   "name": "pdv-web",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "PDV (ponto de venda) web com gestão comercial",
   "type": "module",
   "main": "src/server.js",

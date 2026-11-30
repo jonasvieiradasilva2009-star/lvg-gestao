@@ -5,7 +5,8 @@
 > O ambiente em nuvem da conversa original é temporário. **Guarde este `.md` e o `.zip` no seu computador.**
 
 **Data de criação:** 27/11/2026
-**Situação:** versão 1.4 pronta e testada (28/11/2026). Ela passou nos 13 testes de integração (9 da API e 4 da NFC-e com uma Focus NFe simulada) e nos testes no navegador. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
+**Situação:** versão 2.0 pronta e testada (30/11/2026): a base do **modo SaaS (várias lojas)** passou nos 51 testes de integração. A 1.4 (modo local, uma loja) segue como o padrão e não mudou. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
+**Novidades da 2.0:** modo SaaS opcional (`MODO=saas`): uma loja por subdomínio (`apelido.seudominio.com.br`), cada uma com banco, usuários e backups próprios; banco central (`central.db`) com lojas, operadores e registro de ações; painel do dono em `painel.seudominio.com.br` (criar, suspender e reativar lojas, nova senha do administrador, baixar backup); loja suspensa ou inexistente não abre; limite de bancos abertos ao mesmo tempo (`LOJAS_ABERTAS`); script `npm run painel:operador` para criar o primeiro operador.
 **Novidades da 1.1:** backup automático diário e importação de produtos por planilha (Excel ou CSV).
 **Novidades da 1.4:** pronto para publicar na internet com HTTPS pelo Cloudflare Tunnel (guia `PUBLICAR-ONLINE.md`), troca obrigatória da senha padrão, cabeçalhos de segurança (CSP, HSTS) e início automático com o Windows.
 **Novidades da 1.3:** emissão de NFC-e pela Focus NFe (MEI, Rondônia), por escolha do operador.
@@ -32,7 +33,7 @@ Sistema de **PDV (ponto de venda) completo com módulos de gestão comercial**, 
 
 Dependências (`package.json`): `express`, `better-sqlite3`, `bcryptjs`, `jsonwebtoken`.
 
-Scripts: `npm start` (produção), `npm run dev` (reinicia ao salvar), `npm test`.
+Scripts: `npm start` (produção), `npm run dev` (reinicia ao salvar), `npm test`, `npm run painel:operador` (cria operador do painel, modo SaaS).
 
 ---
 
@@ -54,16 +55,22 @@ pdv-web/
 │   ├── db.js              Criação do esquema SQLite, dados iniciais, função sa() de busca sem acento
 │   ├── auth.js            JWT, segredo persistido, tabela de permissões por perfil
 │   ├── util.js            HttpError, wrapper h(), validações, datas (addDias/addMeses)
-│   ├── backup.js          Backup automático diário, limite de cópias, situação
+│   ├── backup.js          Backup automático diário, limite de cópias, situação (no SaaS: por loja, em lojas/<id>/backups)
+│   ├── modo.js            MODO (local ou saas), SAAS_DOMINIO e DATA_DIR
+│   ├── central.js         Banco central do SaaS (central.db): lojas, operadores do painel, registro de ações
+│   ├── lojas.js           Pasta e banco de cada loja, cache de bancos abertos (LOJAS_ABERTAS), criação, senha temporária
+│   ├── tenant.js          Descobre a loja pelo host (apelido.dominio ou painel.dominio) e liga o banco da requisição
 │   ├── fiscal.js          NFC-e: montagem da nota, emissão, consulta, cancelamento e DANFE (Focus NFe)
 │   ├── routes/fiscal.js   Rotas da NFC-e por venda
 │   └── routes/compras.js  Entrada por XML da NF-e (análise e importação)
 │   └── routes/
 │       ├── cadastros.js   Login, usuários, configurações, backup, categorias, produtos, clientes, fornecedores
 │       ├── operacoes.js   Estoque, caixa e vendas
-│       └── gestao.js      Financeiro, painel (dashboard) e relatórios
+│       ├── gestao.js      Financeiro, painel (dashboard) e relatórios
+│       └── painel.js      API do painel do dono (SaaS): login, lojas, suspender/reativar, admins, backup
 ├── public/
 │   ├── index.html
+│   ├── painel/            Painel do dono (SaaS): index.html e painel.js (só no host painel.<domínio>)
 │   ├── css/style.css
 │   └── js/
 │       ├── core.js        api(), modal(), formHtml()/lerForm(), tabela(), toast, CSV, formatação BRL/datas
@@ -74,9 +81,14 @@ pdv-web/
 │       ├── nfce-ui.js     Emitir, consultar, cancelar e imprimir a NFC-e
 │       └── pages/         dashboard, pdv, caixa, vendas, produtos, estoque, pessoas (clientes+fornecedores),
 │                          financeiro, relatorios, usuarios, config, importar (planilha), entrada-xml (assistente da NF-e)
+├── scripts/
+│   └── painel-operador.js Cria um operador do painel (senha temporária mostrada uma vez)
 ├── test/api.test.js       Testes de integração da API
 ├── test/nfce.test.js      Testes da NFC-e com uma Focus NFe simulada
-└── data/                  (criada na execução) pdv.db + .jwt_secret
+├── test/db.test.js        Testes do esquema e do banco por loja
+├── test/saas.test.js      Testes do modo SaaS: isolamento por subdomínio, loja suspensa, token de outra loja
+├── test/painel.test.js    Testes da API do painel do dono
+└── data/                  (criada na execução) pdv.db + .jwt_secret. No SaaS: central.db + lojas/<id>/{pdv.db,backups/}
 ```
 
 ---
@@ -279,7 +291,8 @@ Usuário inicial: **admin / admin123**.
 
 | Método e rota | Permissão | Descrição |
 |---|---|---|
-| `GET /saude` | pública | `{ok, versao, hora}` para monitoramento |
+| `GET /saude` | pública | `{ok, versao, hora}` para monitoramento. No SaaS, só responde no host de uma loja ativa |
+| `GET /loja` | pública | Dados públicos da loja do endereço (nome para a tela de login) |
 | `POST /auth/login` | pública | `{login, senha}` → `{token, usuario, permissoes, modulos}`. Bloqueia por 5 min após 5 erros. |
 | `POST /auth/liberar` | logado | `{login, senha, permissao}` de um gerente → `{token, supervisor, expira_em}`. O token vai no cabeçalho `X-Liberacao` |
 | `GET /liberacoes` | usuarios | Últimas 100 liberações |
@@ -319,6 +332,20 @@ Usuário inicial: **admin / admin123**.
 | `GET /relatorios/produtos` · `/categorias` · `/pagamentos` · `/operadores` · `/estoque` | relatorios | |
 | `GET /relatorios/fluxo` | financeiro | |
 
+**API do painel do dono (somente SaaS, host `painel.<domínio>`, prefixo `/api/painel`, token com `aud: 'painel'`):**
+
+| Método e rota | Descrição |
+|---|---|
+| `POST /login` | `{email, senha}` → token do operador. Limite de tentativas |
+| `GET /me` | Dados do operador |
+| `POST /senha` | Trocar a senha `{atual, nova}`. Obrigatória no primeiro acesso: até lá só `/me` e `/senha` funcionam |
+| `GET /lojas` | Lista de lojas com o endereço de cada uma |
+| `POST /lojas` | Cria a loja: `{nome, fantasia, cnpj, apelido, admin_nome, admin_login}` → loja e senha temporária do administrador |
+| `POST /lojas/:id/suspender` · `/reativar` | Muda a situação da loja |
+| `GET /lojas/:id/admins` | Administradores da loja |
+| `POST /lojas/:id/nova-senha-admin` | Gera nova senha temporária do administrador (troca obrigatória) |
+| `GET /lojas/:id/backup` | Baixa uma cópia do banco da loja |
+
 Os erros sempre voltam como `{ "erro": "mensagem" }`, com status 400, 401, 403, 404 ou 429.
 
 ---
@@ -334,6 +361,9 @@ Os erros sempre voltam como `{ "erro": "mensagem" }`, com status 400, 401, 403, 
 - **Senha padrão:** o admin criado com `admin123` (e bancos antigos que ainda a usam) fica com `trocar_senha = 1`. Até trocar, a API só aceita `GET /auth/me`, `POST /auth/senha` e `GET /config` (403 `{trocar_senha: true}`), e a tela de troca aparece no lugar do sistema. A nova senha precisa ter 8 caracteres ou mais, ser diferente da atual e não estar na lista de senhas óbvias.
 - **Cabeçalhos:** Content-Security-Policy (código só do próprio sistema; imagens e estilos https liberados para o DANFE), Permissions-Policy, X-Frame-Options, nosniff, Referrer-Policy e **HSTS** quando a requisição chega por HTTPS.
 - **Monitoramento:** `GET /api/saude` (pública) → `{ok, versao, hora}`.
+- **SaaS, isolamento entre lojas:** cada loja tem banco próprio e é escolhida pelo subdomínio. O token de login leva o campo `loja` e só vale no host da própria loja; token de outra loja (ou sem `loja`) é recusado. Loja suspensa ou inexistente não abre.
+- **SaaS, painel do dono:** o token do painel tem `aud: 'painel'` e não serve nas lojas (nem o contrário); o host do painel nunca usa banco de loja e serve só o CSS e o `core.js` da loja. Operador novo ou com senha redefinida precisa trocar a senha antes de qualquer outra coisa.
+- **SaaS, backup:** a pasta de backup não é configurável (rejeitada com "gerenciada pelo provedor"); cada loja é copiada para `lojas/<id>/backups`. As opções `backup_*` não aparecem em `GET /config`.
 
 ---
 
@@ -372,6 +402,19 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 - `DATA_DIR` (padrão ./data).
 - `JWT_SECRET`.
 - `SEED_DEMO` (0 para começar sem dados de demonstração).
+- `MODO` (`local` por padrão; `saas` liga o modo de várias lojas). No SaaS, `SAAS_DOMINIO` (ex.: `seudominio.com.br`) é obrigatória e `LOJAS_ABERTAS` (padrão 50) limita os bancos abertos ao mesmo tempo.
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `PORT` / `HOST` | 3000 / 0.0.0.0 | Porta e interface |
+| `DATA_DIR` | ./data | Pasta de dados |
+| `JWT_SECRET` | gerado | Segredo dos tokens |
+| `SEED_DEMO` | 1 | 0 = sem dados de demonstração |
+| `MODO` | local | `saas` = várias lojas por subdomínio |
+| `SAAS_DOMINIO` | (obrigatória no SaaS) | Domínio base das lojas |
+| `LOJAS_ABERTAS` | 50 | Bancos de loja abertos ao mesmo tempo |
+
+**Modo SaaS (resumo; passo a passo no README):** DNS curinga `*.seudominio.com.br` no Cloudflare; `MODO=saas SAAS_DOMINIO=seudominio.com.br npm start`; `npm run painel:operador -- --email ... --nome "..."`; criar lojas em `painel.<domínio>`. Teste local: `SAAS_DOMINIO=localhost` e `http://painel.localhost:3000`.
 
 **Problemas comuns:**
 - *"localhost não abre":* o sistema precisa estar rodando no seu computador, com a janela do iniciar.bat aberta.
@@ -381,7 +424,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 ---
 
 ## 11. Testes realizados
-- `npm test`: **13 de 13 passando**. Cobrem:
+- `npm test`: **51 de 51 passando**. Os testes novos da 2.0 estão em `test/db.test.js` (banco por loja), `test/saas.test.js` (isolamento por subdomínio, loja suspensa, token de outra loja, backup do provedor) e `test/painel.test.js` (login e troca de senha do operador, criar/suspender/reativar loja, nova senha do admin, backup). Os testes de `api.test.js` e `nfce.test.js` cobrem:
   - Login e rotas protegidas, troca obrigatória da senha padrão, rota de saúde, CSP e HSTS atrás de proxy HTTPS.
   - Venda com troco, sangria, suprimento, cancelamento e fechamento com diferença.
   - Limite e parcelas do crediário, e bloqueio de cancelamento com parcela recebida.
@@ -408,7 +451,9 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 - [ ] Integração com TEF/maquininha e PIX com QR Code dinâmico.
 - [ ] Balança e etiquetas de peso (EAN-13 com prefixo 2).
 - [ ] Comandas/mesas (restaurante), orçamentos/pré-venda, devolução e troca parcial.
-- [ ] Várias lojas e filiais com estoque separado.
+- [x] Base multiempresa (SaaS): uma loja por subdomínio com banco próprio e painel do dono (versão 2.0).
+- [ ] **SaaS, próximas etapas:** backup fora do servidor; cobrança e planos; cadastro feito pela própria loja; envio de e-mail (recuperar senha, avisos); servidor de produção (mais de um processo, monitoramento); modo offline.
+- [ ] Filiais de uma mesma empresa com estoque separado e transferência entre elas.
 - [x] Importação de produtos por planilha (versão 1.1).
 - [x] Backup automático diário (versão 1.1).
 - [x] Entrada de estoque por XML da nota do fornecedor (versão 1.2).
