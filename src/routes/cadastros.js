@@ -366,11 +366,12 @@ export function rotasCadastros(r) {
       erroPasta = e.message;
     }
     res.json({
-      automatico: cfg.backup_auto === '1',
-      pasta: pastaBackup(cfg),
-      manter: Number(cfg.backup_manter) || 30,
+      // No SaaS o backup é obrigatório (30 cópias) e o caminho do servidor não é exposto.
+      automatico: SAAS ? true : cfg.backup_auto === '1',
+      pasta: SAAS ? null : pastaBackup(cfg),
+      manter: SAAS ? 30 : Number(cfg.backup_manter) || 30,
       ultimo: cfg.backup_ultimo || null,
-      erro: cfg.backup_erro || erroPasta || null,
+      erro: SAAS ? (cfg.backup_erro || erroPasta ? 'Falha no último backup. Fale com o suporte.' : null) : cfg.backup_erro || erroPasta || null,
       arquivos,
     });
   });

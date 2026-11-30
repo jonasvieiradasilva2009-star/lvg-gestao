@@ -5,6 +5,7 @@ import { lojaPorApelido } from './central.js';
 import { usarLoja } from './lojas.js';
 import { HttpError } from './util.js';
 
+const LIMITE_ABORTO_MS = 2 * 60_000;
 const SUFIXO = '.' + SAAS_DOMINIO;
 
 /** Host em minúsculas e sem a porta. */
@@ -45,7 +46,14 @@ export function resolverHost(req, res, next) {
     return next();
   }
   const uso = usarLoja(loja.id);
+  // Cliente que aborta (close sem finish) não pode soltar a conexão sob um handler ainda em andamento
+  // (ex.: chamada à NFC-e): espera o finish ou, no máximo, 2 minutos.
   res.once('finish', uso.liberar);
-  res.once('close', uso.liberar);
+  res.once('close', () => {
+    if (res.writableFinished) return uso.liberar();
+    const t = setTimeout(uso.liberar, LIMITE_ABORTO_MS);
+    t.unref();
+    res.once('finish', () => clearTimeout(t));
+  });
   comBanco(uso.conn, next, loja.id);
 }

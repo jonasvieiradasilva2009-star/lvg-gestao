@@ -1,14 +1,18 @@
 // Backup automático: uma cópia por dia do banco, guardando as N mais recentes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, st, DATA_DIR, lerConfig } from './db.js';
+import { db, st, DATA_DIR, lerConfig, comBanco, lojaAtual } from './db.js';
+import { SAAS } from './modo.js';
+import { listarLojas } from './central.js';
+import { pastaLoja, usarLoja } from './lojas.js';
 import { agora, hoje, HttpError } from './util.js';
 
 const RE_ARQUIVO = /^pdv-\d{4}-\d{2}-\d{2}\.db$/;
 const salvarStatus = () => st('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor');
 
-/** Pasta efetiva: a configurada ou data/backups. */
+/** Pasta efetiva: a configurada ou data/backups. No SaaS, sempre a pasta da loja do contexto. */
 export function pastaBackup(cfg = lerConfig()) {
+  if (SAAS) return path.join(pastaLoja(lojaAtual()), 'backups');
   return cfg.backup_pasta ? path.resolve(cfg.backup_pasta) : path.join(DATA_DIR, 'backups');
 }
 
@@ -38,6 +42,7 @@ export function listarBackups(pasta = pastaBackup()) {
 
 /** Faz o backup de hoje (substitui o de hoje, se houver) e apaga os excedentes. */
 export async function fazerBackup() {
+  // No SaaS o backup é obrigatório e guarda sempre 30 cópias, seja qual for a configuração da loja.
   const cfg = lerConfig();
   const pasta = pastaBackup(cfg);
   try {
@@ -48,20 +53,55 @@ export async function fazerBackup() {
     const temp = destino + '.parcial';
     await db.backup(temp);
     fs.renameSync(temp, destino);
-    const manter = Math.max(1, Number(cfg.backup_manter) || 30);
+    const manter = SAAS ? 30 : Math.max(1, Number(cfg.backup_manter) || 30);
     for (const a of listarBackups(pasta).slice(manter)) fs.rmSync(path.join(pasta, a.nome), { force: true });
     salvarStatus().run('backup_ultimo', agora());
     salvarStatus().run('backup_erro', '');
-    return { arquivo: destino, tamanho: fs.statSync(destino).size };
+    return SAAS ? { nome, tamanho: fs.statSync(destino).size } : { arquivo: destino, tamanho: fs.statSync(destino).size };
   } catch (e) {
-    salvarStatus().run('backup_erro', `${agora()}: ${e.message}`);
+    // No SaaS a mensagem não pode vazar caminhos do servidor para a loja.
+    salvarStatus().run('backup_erro', `${agora()}: ${SAAS ? 'falha ao gravar o backup' : e.message}`);
+    if (SAAS) throw new HttpError(500, 'Falha no backup. Tente novamente ou fale com o suporte.');
     throw e instanceof HttpError ? e : new HttpError(500, `Falha no backup: ${e.message}`);
   }
+}
+
+/** SaaS: backup de cada loja ativa, uma por vez; uma falha não impede as outras. */
+export async function backupTodasLojas() {
+  let ok = 0;
+  let falhas = 0;
+  for (const loja of listarLojas()) {
+    if (loja.status !== 'ativa') continue;
+    let uso;
+    try {
+      uso = usarLoja(loja.id);
+      await comBanco(
+        uso.conn,
+        async () => {
+          if (fs.existsSync(path.join(pastaBackup(), `pdv-${hoje()}.db`))) return; // já feito hoje
+          await fazerBackup();
+        },
+        loja.id
+      );
+      ok++;
+    } catch (e) {
+      falhas++;
+      console.error(`  [BACKUP] loja ${loja.id}: ${e.message}`);
+    } finally {
+      uso?.liberar();
+    }
+  }
+  return { ok, falhas };
 }
 
 /** Verifica periodicamente se o backup de hoje já foi feito. */
 export function iniciarBackupAutomatico() {
   const verificar = async () => {
+    if (SAAS) {
+      const r = await backupTodasLojas();
+      if (r.ok || r.falhas) console.log(`  Backup automático das lojas: ${r.ok} ok, ${r.falhas} falha(s)`);
+      return;
+    }
     const cfg = lerConfig();
     if (cfg.backup_auto !== '1') return;
     if ((cfg.backup_ultimo || '').slice(0, 10) === hoje() && fs.existsSync(path.join(pastaBackup(cfg), `pdv-${hoje()}.db`))) return;

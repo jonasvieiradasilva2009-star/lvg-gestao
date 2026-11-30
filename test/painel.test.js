@@ -15,7 +15,12 @@ process.env.SEED_DEMO = '0';
 
 const { app } = await import('../src/server.js');
 const { central, fecharCentral } = await import('../src/central.js');
-const { fecharTodas, usarLoja } = await import('../src/lojas.js');
+const { fecharTodas, usarLoja, pastaLoja } = await import('../src/lojas.js');
+const { backupTodasLojas } = await import('../src/backup.js');
+const { resolverHost } = await import('../src/tenant.js');
+const { bancoAtual } = await import('../src/db.js');
+const { hoje } = await import('../src/util.js');
+const { EventEmitter } = await import('node:events');
 
 const P = 'painel.localhost';
 let srv;
@@ -241,4 +246,77 @@ test('pasta de dados já existente não é usada nem apagada ao criar loja', asy
   assert.ok(fs.existsSync(path.join(pasta, 'marcador.txt')));
   assert.equal(central().prepare('SELECT COUNT(*) n FROM lojas').get().n, linhas);
   fs.rmSync(pasta, { recursive: true, force: true });
+});
+
+const arqHoje = (id) => path.join(pastaLoja(id), 'backups', `pdv-${hoje()}.db`);
+
+test('backupTodasLojas gera um arquivo pdv-<hoje>.db na pasta de cada loja ativa e pula a suspensa', async () => {
+  const a = (await ok(novaLoja('bkativa'))).loja.id;
+  const b = (await ok(novaLoja('bkativa2'))).loja.id;
+  const s = (await ok(novaLoja('bksusp'))).loja.id;
+  await ok(chamar(P, 'POST', `/api/painel/lojas/${s}/suspender`, {}, token));
+  const r = await backupTodasLojas();
+  assert.equal(r.falhas, 0);
+  assert.ok(r.ok >= 2);
+  for (const id of [a, b]) {
+    assert.ok(fs.existsSync(arqHoje(id)), `loja ${id}`);
+    assert.equal(fs.readFileSync(arqHoje(id)).subarray(0, 16).toString('latin1'), 'SQLite format 3 ');
+  }
+  assert.ok(!fs.existsSync(path.join(pastaLoja(s), 'backups')));
+});
+
+test('backup pela API da loja grava só na pasta da própria loja e não expõe caminhos', async () => {
+  const ra = await ok(novaLoja('bkapia'));
+  const rb = await ok(novaLoja('bkapib'));
+  const H = 'bkapia.localhost';
+  const t0 = (await ok(chamar(H, 'POST', '/api/auth/login', { login: 'dono', senha: ra.senha_temporaria }))).token;
+  await ok(chamar(H, 'POST', '/api/auth/senha', { atual: ra.senha_temporaria, nova: 'Senha-Forte-1' }, t0));
+  const tk = (await ok(chamar(H, 'POST', '/api/auth/login', { login: 'dono', senha: 'Senha-Forte-1' }))).token;
+  const b = await ok(chamar(H, 'POST', '/api/backup/agora', {}, tk));
+  assert.ok(fs.existsSync(arqHoje(ra.loja.id)));
+  assert.ok(!fs.existsSync(path.join(pastaLoja(rb.loja.id), 'backups')));
+  assert.ok(!JSON.stringify(b).includes(dir), 'resposta de /backup/agora expõe caminho');
+  const st = await ok(chamar(H, 'GET', '/api/backup/status', undefined, tk));
+  assert.equal(st.pasta ?? null, null);
+  assert.equal(st.automatico, true);
+  assert.equal(st.manter, 30);
+  assert.deepEqual(st.arquivos.map((x) => x.nome), [`pdv-${hoje()}.db`]);
+  assert.ok(!JSON.stringify(st).includes(dir), 'status expõe caminho do servidor');
+  // Retenção só mexe na pasta da própria loja.
+  const pa = path.join(pastaLoja(ra.loja.id), 'backups');
+  for (let i = 0; i < 35; i++) fs.writeFileSync(path.join(pa, `pdv-${new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10)}.db`), 'x');
+  const pb = path.join(pastaLoja(rb.loja.id), 'backups');
+  fs.mkdirSync(pb, { recursive: true });
+  fs.writeFileSync(path.join(pb, 'pdv-2019-01-01.db'), 'x');
+  await ok(chamar(H, 'POST', '/api/backup/agora', {}, tk));
+  assert.equal(fs.readdirSync(pa).length, 30);
+  assert.ok(fs.existsSync(path.join(pb, 'pdv-2019-01-01.db')));
+});
+
+test('conexão da loja fica presa enquanto a resposta não termina, mesmo com o cliente desconectado', async () => {
+  const a = (await ok(novaLoja('presaa'))).loja.id;
+  const b = (await ok(novaLoja('presab'))).loja.id;
+  assert.ok(a && b);
+  const antes = process.env.LOJAS_ABERTAS;
+  process.env.LOJAS_ABERTAS = '1';
+  try {
+    const res = new EventEmitter();
+    res.setHeader = () => {};
+    res.writableFinished = false;
+    let conn;
+    resolverHost({ hostname: 'presaa.localhost', path: '/api/x' }, res, () => {
+      conn = bancoAtual();
+    });
+    assert.equal(conn.open, true);
+    res.emit('close'); // cliente abortou, mas o handler ainda roda
+    const outra = usarLoja(b); // pressiona o cache (limite 1)
+    assert.equal(conn.open, true, 'conexão fechada sob o handler em andamento');
+    res.writableFinished = true;
+    res.emit('finish');
+    assert.equal(conn.open, false, 'conexão deveria ser liberada ao terminar');
+    outra.liberar();
+  } finally {
+    if (antes === undefined) delete process.env.LOJAS_ABERTAS;
+    else process.env.LOJAS_ABERTAS = antes;
+  }
 });
