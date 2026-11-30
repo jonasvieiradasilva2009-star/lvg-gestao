@@ -1,5 +1,5 @@
 // Estoque, caixa e vendas.
-import { db, lerConfig } from '../db.js';
+import { db, st, lerConfig } from '../db.js';
 import { exigir, usarLiberacao, erroPermissao } from '../auth.js';
 import { h, falha, HttpError, num, int, idOpc, texto, umDe, r2, r3, agora, hoje, addDias, addMeses, data, bool } from '../util.js';
 import { saldoDevedor } from './cadastros.js';
@@ -14,7 +14,7 @@ function exigeInteiro(produto, qtd) {
 }
 
 // ---------- Caixa ----------
-const stCaixaAberto = db.prepare("SELECT * FROM caixas WHERE usuario_id = ? AND status = 'ABERTO'");
+const stCaixaAberto = () => st("SELECT * FROM caixas WHERE usuario_id = ? AND status = 'ABERTO'");
 
 /** Resumo de um caixa: vendas, pagamentos, movimentações e dinheiro esperado. */
 export function resumoCaixa(caixa) {
@@ -162,7 +162,7 @@ export function rotasOperacoes(r) {
 
   // ================= CAIXA =================
   r.get('/caixa/atual', exigir('caixa'), (req, res) => {
-    const c = stCaixaAberto.get(req.usuario.id);
+    const c = stCaixaAberto().get(req.usuario.id);
     res.json(c ? caixaCompleto(c.id) : null);
   });
 
@@ -172,7 +172,7 @@ export function rotasOperacoes(r) {
     h((req, res) => {
       const valor = r2(num(req.body?.valor_inicial, 'Valor inicial', { min: 0, obrigatorio: false }));
       const id = db.transaction(() => {
-        if (stCaixaAberto.get(req.usuario.id)) falha('Você já tem um caixa aberto');
+        if (stCaixaAberto().get(req.usuario.id)) falha('Você já tem um caixa aberto');
         return db.prepare("INSERT INTO caixas (usuario_id, abertura, valor_inicial, status) VALUES (?, ?, ?, 'ABERTO')").run(req.usuario.id, agora(), valor)
           .lastInsertRowid;
       })();
@@ -188,7 +188,7 @@ export function rotasOperacoes(r) {
       const valor = r2(num(req.body?.valor, 'Valor', { min: 0.01 }));
       const motivo = texto(req.body?.motivo, 'Motivo', { max: 200 });
       db.transaction(() => {
-        const c = stCaixaAberto.get(req.usuario.id);
+        const c = stCaixaAberto().get(req.usuario.id);
         if (!c) falha('Nenhum caixa aberto');
         if (tipo === 'SANGRIA') {
           const esperado = resumoCaixa(c).dinheiro_esperado;
@@ -196,7 +196,7 @@ export function rotasOperacoes(r) {
         }
         db.prepare('INSERT INTO caixa_mov (caixa_id, tipo, valor, motivo, usuario_id, data) VALUES (?,?,?,?,?,?)').run(c.id, tipo, valor, motivo || null, req.usuario.id, agora());
       })();
-      res.status(201).json(caixaCompleto(stCaixaAberto.get(req.usuario.id).id));
+      res.status(201).json(caixaCompleto(stCaixaAberto().get(req.usuario.id).id));
     })
   );
 
@@ -207,7 +207,7 @@ export function rotasOperacoes(r) {
       const informado = r2(num(req.body?.valor_informado, 'Valor contado', { min: 0 }));
       const obs = texto(req.body?.observacao, 'Observação', { max: 500 });
       const id = db.transaction(() => {
-        const c = stCaixaAberto.get(req.usuario.id);
+        const c = stCaixaAberto().get(req.usuario.id);
         if (!c) falha('Nenhum caixa aberto');
         const esperado = resumoCaixa(c).dinheiro_esperado;
         db.prepare("UPDATE caixas SET status='FECHADO', fechamento=?, valor_informado=?, valor_esperado=?, diferenca=?, observacao=? WHERE id=?").run(
@@ -273,7 +273,7 @@ export function rotasOperacoes(r) {
       const cfg = lerConfig();
 
       const vendaId = db.transaction(() => {
-        const caixa = stCaixaAberto.get(req.usuario.id);
+        const caixa = stCaixaAberto().get(req.usuario.id);
         if (!caixa) falha('Abra o caixa antes de vender');
 
         const clienteId = idOpc(b.cliente_id, 'Cliente');

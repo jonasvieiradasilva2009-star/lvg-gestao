@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, DATA_DIR } from './db.js';
+import { db, st, DATA_DIR } from './db.js';
 import { HttpError } from './util.js';
 
 function carregarSegredo() {
@@ -117,7 +117,7 @@ export function usarLiberacao(req, res, perm) {
 export const erroPermissao = (perm, msg = 'Você não tem permissão para esta operação') =>
   new HttpError(403, msg, { permissao: perm, permissao_nome: MODULOS_EXTRAS[perm] || perm, liberavel: perm in MODULOS_EXTRAS });
 
-const stUsuario = db.prepare('SELECT id, nome, login, perfil, ativo, permissoes_extras, trocar_senha FROM usuarios WHERE id = ?');
+const stUsuario = () => st('SELECT id, nome, login, perfil, ativo, permissoes_extras, trocar_senha FROM usuarios WHERE id = ?');
 // Enquanto a senha padrão não for trocada, só estas rotas funcionam.
 const LIVRES_SEM_TROCA = new Set(['GET /auth/me', 'POST /auth/senha', 'GET /config']);
 
@@ -132,7 +132,7 @@ export function autenticar(req, _res, next) {
     return next(new HttpError(401, 'Sessão expirada. Entre novamente.'));
   }
   if (payload.lib) return next(new HttpError(401, 'Token inválido'));
-  const u = stUsuario.get(payload.sub);
+  const u = stUsuario().get(payload.sub);
   if (!u || !u.ativo) return next(new HttpError(401, 'Usuário inativo ou inexistente'));
   req.usuario = u;
   req.permissoes = permissoesDe(u);

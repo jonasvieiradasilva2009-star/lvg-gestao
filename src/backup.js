@@ -1,11 +1,11 @@
 // Backup automático: uma cópia por dia do banco, guardando as N mais recentes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, DATA_DIR, lerConfig } from './db.js';
+import { db, st, DATA_DIR, lerConfig } from './db.js';
 import { agora, hoje, HttpError } from './util.js';
 
 const RE_ARQUIVO = /^pdv-\d{4}-\d{2}-\d{2}\.db$/;
-const salvarStatus = db.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor');
+const salvarStatus = () => st('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor');
 
 /** Pasta efetiva: a configurada ou data/backups. */
 export function pastaBackup(cfg = lerConfig()) {
@@ -50,11 +50,11 @@ export async function fazerBackup() {
     fs.renameSync(temp, destino);
     const manter = Math.max(1, Number(cfg.backup_manter) || 30);
     for (const a of listarBackups(pasta).slice(manter)) fs.rmSync(path.join(pasta, a.nome), { force: true });
-    salvarStatus.run('backup_ultimo', agora());
-    salvarStatus.run('backup_erro', '');
+    salvarStatus().run('backup_ultimo', agora());
+    salvarStatus().run('backup_erro', '');
     return { arquivo: destino, tamanho: fs.statSync(destino).size };
   } catch (e) {
-    salvarStatus.run('backup_erro', `${agora()}: ${e.message}`);
+    salvarStatus().run('backup_erro', `${agora()}: ${e.message}`);
     throw e instanceof HttpError ? e : new HttpError(500, `Falha no backup: ${e.message}`);
   }
 }

@@ -1,7 +1,7 @@
 // Emissão de NFC-e pela Focus NFe (API v2): montagem da nota a partir da venda,
 // emissão, consulta e cancelamento. O certificado A1, o CSC e o regime (MEI = CRT 4)
 // ficam cadastrados no painel da Focus NFe; aqui vão só os dados de cada nota.
-import { db, lerConfig } from './db.js';
+import { db, st, lerConfig } from './db.js';
 import { HttpError, agora, r2 } from './util.js';
 
 const URLS = {
@@ -176,8 +176,8 @@ const msgErroFocus = (r) => {
   return [d.mensagem_sefaz || d.mensagem || `Erro ${r.http} na Focus NFe`, detalhes].filter(Boolean).join(' — ');
 };
 
-const stUltima = db.prepare('SELECT * FROM nfce WHERE venda_id = ? ORDER BY id DESC LIMIT 1');
-export const ultimaNfce = (vendaId) => stUltima.get(vendaId) || null;
+const stUltima = () => st('SELECT * FROM nfce WHERE venda_id = ? ORDER BY id DESC LIMIT 1');
+export const ultimaNfce = (vendaId) => stUltima().get(vendaId) || null;
 
 function gravarResposta(id, d, statusPadrao) {
   const status = d?.status || statusPadrao;
