@@ -13,9 +13,14 @@ process.env.SEED_DEMO = '0';
 
 const { abrirBanco, comBanco, db, st, lojaAtual } = await import('../src/db.js');
 
+const { central, validarApelido, fecharCentral } = await import('../src/central.js');
+const { pastaLoja, bancoDaLoja, criarBancoLoja, usarLoja, fecharTodas } = await import('../src/lojas.js');
+
 const A = abrirBanco(path.join(tmp, 'a.db'));
 const B = abrirBanco(path.join(tmp, 'b.db'));
 after(() => {
+  fecharTodas();
+  fecharCentral();
   A.close();
   B.close();
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -75,4 +80,55 @@ test('abrirBanco num banco existente preserva os dados', () => {
   assert.equal(d.prepare('SELECT COUNT(*) n FROM vendas').get().n, 1);
   assert.equal(d.prepare("SELECT trocar_senha t FROM usuarios WHERE login='admin'").get().t, adm.trocar_senha);
   d.close();
+});
+
+// ---------- Banco central e cache de lojas ----------
+const emp = { empresa_nome: 'N', empresa_fantasia: 'F', empresa_cnpj: '' };
+
+test('validarApelido aceita "padaria-sol" e recusa "ab", "-x-", "Painel", "a_b"', () => {
+  assert.equal(validarApelido('padaria-sol'), 'padaria-sol');
+  assert.equal(validarApelido('Padaria-Sol'), 'padaria-sol');
+  for (const ruim of ['ab', '-x-', 'a_b']) assert.throws(() => validarApelido(ruim), /Endereço inválido/);
+  assert.throws(() => validarApelido('Painel'), /reservado/);
+});
+
+test('criarBancoLoja cria admin com trocar_senha=1 e sem produtos', () => {
+  const { usuarioId, senhaTemporaria } = criarBancoLoja(101, { empresa: emp, admin: { nome: 'Dono', login: 'dono' } });
+  assert.match(senhaTemporaria, /^[A-Za-z0-9]{12}$/);
+  const conn = bancoDaLoja(101);
+  const u = conn.prepare('SELECT * FROM usuarios WHERE id = ?').get(usuarioId);
+  assert.equal(u.login, 'dono');
+  assert.equal(u.perfil, 'admin');
+  assert.equal(u.trocar_senha, 1);
+  assert.equal(conn.prepare('SELECT COUNT(*) n FROM produtos').get().n, 0);
+  fecharTodas();
+});
+
+test('bancoDaLoja de loja sem arquivo dá 503 e não cria o arquivo', () => {
+  assert.throws(() => bancoDaLoja(999), (e) => e.status === 503 && /indisponível/.test(e.message));
+  assert.equal(fs.existsSync(path.join(pastaLoja(999), 'pdv.db')), false);
+  assert.equal(fs.existsSync(pastaLoja(999)), false);
+});
+
+test('cache fecha a loja menos usada, mas não uma em uso', () => {
+  process.env.LOJAS_ABERTAS = '2';
+  for (const id of [201, 202, 203]) criarBancoLoja(id, { empresa: emp, admin: { nome: 'A', login: 'a' } });
+  fecharTodas();
+  const u1 = usarLoja(201); // fica em uso
+  const u2 = usarLoja(202);
+  u2.liberar();
+  const u3 = usarLoja(203);
+  u3.liberar();
+  assert.equal(u1.conn.open, true);
+  assert.equal(u2.conn.open, false);
+  assert.equal(u3.conn.open, true);
+  u1.liberar();
+  fecharTodas();
+  delete process.env.LOJAS_ABERTAS;
+});
+
+test('apelido duplicado é recusado pelo banco central', () => {
+  const ins = () => central().prepare("INSERT INTO lojas (apelido, nome, status, criada_em) VALUES ('Dup', 'Loja', 'ativa', 'x')").run();
+  ins();
+  assert.throws(ins, (e) => e.code === 'SQLITE_CONSTRAINT_UNIQUE');
 });
