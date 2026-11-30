@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, st, DATA_DIR } from './db.js';
 import { HttpError } from './util.js';
+import { SAAS } from './modo.js';
 
 function carregarSegredo() {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
@@ -66,17 +67,24 @@ export function extrasDe(u) {
 export const permissoesDe = (u) => expandir([...(PERMISSOES[u?.perfil] || []), ...extrasDe(u)]);
 export const pode = (u, perm) => permissoesDe(u).includes(perm);
 
-export function gerarToken(usuario) {
-  return jwt.sign({ sub: usuario.id }, SEGREDO, { expiresIn: '12h' });
+/** Token de sessão, preso à loja (0 no modo local). */
+export function gerarToken(usuario, lojaId) {
+  return jwt.sign({ sub: usuario.id, loja: lojaId }, SEGREDO, { expiresIn: '12h' });
 }
+
+/** Loja do token. Token antigo, sem `loja`, só vale no modo local (como loja 0). */
+const lojaDoToken = (p) => p.loja ?? (SAAS ? null : 0);
+/** O token é desta loja (e não é do painel do dono)? */
+const daLoja = (req, p) => p.aud !== 'painel' && lojaDoToken(p) === req.loja?.id;
 
 // ---------- Liberação pelo gerente ----------
 const LIBERACAO_MIN = 10;
-const usados = new Map(); // jti -> expira (ms)
+const usados = new Map(); // `${loja}|${jti}` -> expira (ms)
+const chaveUso = (l) => `${lojaDoToken(l)}|${l.jti}`;
 
-export function gerarLiberacao(usuarioId, supervisorId, perm) {
+export function gerarLiberacao(usuarioId, supervisorId, perm, lojaId) {
   const jti = crypto.randomUUID();
-  return jwt.sign({ lib: expandir([perm]), sub: usuarioId, sup: supervisorId, jti }, SEGREDO, { expiresIn: `${LIBERACAO_MIN}m` });
+  return jwt.sign({ lib: expandir([perm]), sub: usuarioId, sup: supervisorId, jti, loja: lojaId }, SEGREDO, { expiresIn: `${LIBERACAO_MIN}m` });
 }
 export const LIBERACAO_SEGUNDOS = LIBERACAO_MIN * 60;
 
@@ -87,7 +95,7 @@ function lerLiberacoes(req, usuarioId) {
   for (const t of bruto.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20)) {
     try {
       const p = jwt.verify(t, SEGREDO);
-      if (Array.isArray(p.lib) && p.sub === usuarioId) out.push(p);
+      if (Array.isArray(p.lib) && p.sub === usuarioId && daLoja(req, p)) out.push(p);
     } catch {
       /* liberação expirada ou inválida: ignorada */
     }
@@ -103,12 +111,12 @@ function lerLiberacoes(req, usuarioId) {
 export function usarLiberacao(req, res, perm) {
   const agoraMs = Date.now();
   for (const [j, exp] of usados) if (exp < agoraMs) usados.delete(j);
-  const l = (req.liberacoes || []).find((x) => x.lib.includes(perm) && (req.method === 'GET' || !usados.has(x.jti)));
+  const l = (req.liberacoes || []).find((x) => x.lib.includes(perm) && (req.method === 'GET' || !usados.has(chaveUso(x))));
   if (!l) return false;
   if (req.method !== 'GET' && res) {
-    usados.set(l.jti, l.exp * 1000);
+    usados.set(chaveUso(l), l.exp * 1000);
     res.once('finish', () => {
-      if (res.statusCode >= 400) usados.delete(l.jti);
+      if (res.statusCode >= 400) usados.delete(chaveUso(l));
     });
   }
   return true;
@@ -132,6 +140,7 @@ export function autenticar(req, _res, next) {
     return next(new HttpError(401, 'Sessão expirada. Entre novamente.'));
   }
   if (payload.lib) return next(new HttpError(401, 'Token inválido'));
+  if (!daLoja(req, payload)) return next(new HttpError(401, 'Sessão inválida para esta loja'));
   const u = stUsuario().get(payload.sub);
   if (!u || !u.ativo) return next(new HttpError(401, 'Usuário inativo ou inexistente'));
   req.usuario = u;

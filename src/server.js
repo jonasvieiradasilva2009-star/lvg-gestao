@@ -12,6 +12,7 @@ import { rotasGestao } from './routes/gestao.js';
 import { rotasCompras } from './routes/compras.js';
 import { rotasFiscal } from './routes/fiscal.js';
 import { iniciarBackupAutomatico } from './backup.js';
+import { resolverHost } from './tenant.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,10 +58,28 @@ rotasCompras(api);
 rotasFiscal(api);
 api.use((_req, _res, next) => next(new HttpError(404, 'Rota não encontrada')));
 
-app.use('/api', (_req, res, next) => {
+const semCache = (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
-}, api);
+};
+const rotaInexistente = (_req, _res, next) => next(new HttpError(404, 'Rota não encontrada'));
+
+// Painel do dono (host painel.<domínio>): nunca usa banco de loja.
+// A API do painel (Tarefa 4) entra no lugar de `apiPainel`.
+const apiPainel = express.Router();
+apiPainel.use(rotaInexistente);
+const painel = express.Router();
+painel.use('/api/painel', semCache, apiPainel);
+painel.use('/api', semCache, rotaInexistente);
+painel.use(express.static(path.join(__dirname, '..', 'public', 'painel'), { index: 'index.html' }));
+painel.use((_req, _res, next) => next(new HttpError(404, 'Página não encontrada')));
+
+// Loja pelo endereço: define req.loja (ou req.painel) e o banco da requisição.
+app.use(resolverHost);
+app.use((req, res, next) => (req.painel ? painel(req, res, next) : next()));
+
+app.use('/api/painel', semCache, rotaInexistente);
+app.use('/api', semCache, api);
 
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
 

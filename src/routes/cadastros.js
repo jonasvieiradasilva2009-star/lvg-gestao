@@ -4,6 +4,8 @@ import { db, sa, lerConfig, CONFIG_PADRAO } from '../db.js';
 import { gerarToken, exigir, permissoesDe, extrasDe, gerarLiberacao, LIBERACAO_SEGUNDOS, MODULOS_EXTRAS } from '../auth.js';
 import { h, falha, HttpError, num, int, idOpc, texto, umDe, r2, r3, agora, bool } from '../util.js';
 import { fazerBackup, listarBackups, pastaBackup, validarPasta } from '../backup.js';
+import { MODO, SAAS } from '../modo.js';
+import { tocarAcesso } from '../central.js';
 
 /** CSOSN aceitos para Simples Nacional / MEI (CRT 1 e 4). */
 export const CSOSN = ['101', '102', '103', '201', '202', '203', '300', '400', '500', '900'];
@@ -29,13 +31,19 @@ export function rotasPublicas(r) {
   // Usado pelo monitoramento (Cloudflare, scripts) para saber se o sistema está no ar.
   r.get('/saude', (_req, res) => res.json({ ok: true, versao: process.env.npm_package_version || null, hora: agora() }));
 
+  // Nome da loja para a tela de login.
+  r.get('/loja', (_req, res) => {
+    const cfg = lerConfig();
+    res.json({ nome: cfg.empresa_nome, fantasia: cfg.empresa_fantasia, modo: MODO });
+  });
+
   r.post(
     '/auth/login',
     h((req, res) => {
       const login = texto(req.body?.login, 'Login', { obrigatorio: true, max: 60 });
       const senha = String(req.body?.senha ?? '');
       if (!senha) falha('Senha é obrigatória');
-      const chave = login.toLowerCase() + '|' + (req.ip || '');
+      const chave = `${req.loja.id}|` + login.toLowerCase() + '|' + (req.ip || '');
       const t = tentativas.get(chave);
       if (t && t.bloqueadoAte > Date.now()) {
         const min = Math.ceil((t.bloqueadoAte - Date.now()) / 60000);
@@ -49,7 +57,8 @@ export function rotasPublicas(r) {
       }
       if (!u.ativo) throw new HttpError(401, 'Usuário inativo');
       tentativas.delete(chave);
-      res.json({ token: gerarToken(u), usuario: publicoUsuario(u), permissoes: permissoesDe(u), modulos: MODULOS_EXTRAS });
+      if (SAAS) tocarAcesso(req.loja.id);
+      res.json({ token: gerarToken(u, req.loja.id), usuario: publicoUsuario(u), permissoes: permissoesDe(u), modulos: MODULOS_EXTRAS });
     })
   );
 }
@@ -254,7 +263,7 @@ export function rotasCadastros(r) {
       const login = texto(b.login, 'Login do gerente', { obrigatorio: true, max: 60 });
       const senha = String(b.senha ?? '');
       if (!senha) falha('Senha do gerente é obrigatória');
-      const chave = 'lib|' + login.toLowerCase() + '|' + (req.ip || '');
+      const chave = `${req.loja.id}|lib|` + login.toLowerCase() + '|' + (req.ip || '');
       const t = tentativas.get(chave);
       if (t && t.bloqueadoAte > Date.now()) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.');
       const sup = db.prepare('SELECT * FROM usuarios WHERE login = ?').get(login);
@@ -267,7 +276,7 @@ export function rotasCadastros(r) {
       if (sup.id === req.usuario.id) falha('A liberação precisa ser feita por outro usuário (gerente ou administrador)');
       if (!['gerente', 'admin'].includes(sup.perfil) || !permissoesDe(sup).includes(perm)) falha(`${sup.nome} não pode liberar esta operação`);
       db.prepare('INSERT INTO liberacoes (usuario_id, supervisor_id, permissao, data) VALUES (?,?,?,?)').run(req.usuario.id, sup.id, perm, agora());
-      res.json({ token: gerarLiberacao(req.usuario.id, sup.id, perm), permissao: perm, supervisor: sup.nome, expira_em: LIBERACAO_SEGUNDOS });
+      res.json({ token: gerarLiberacao(req.usuario.id, sup.id, perm, req.loja.id), permissao: perm, supervisor: sup.nome, expira_em: LIBERACAO_SEGUNDOS });
     })
   );
 
@@ -306,9 +315,11 @@ export function rotasCadastros(r) {
       cfg[k + '_definido'] = !!cfg[k];
       delete cfg[k];
     }
-    if (!req.pode('config')) for (const k of Object.keys(cfg)) if (k.startsWith('backup_')) delete cfg[k];
+    // No SaaS o backup é do provedor: a loja não vê nem altera estas chaves.
+    if (SAAS || !req.pode('config')) for (const k of Object.keys(cfg)) if (k.startsWith('backup_')) delete cfg[k];
     return cfg;
   };
+  const BACKUP_DO_PROVEDOR = ['backup_pasta', 'backup_auto', 'backup_manter'];
   r.get('/config', (req, res) => res.json(configVisivel(req)));
 
   r.put(
@@ -316,6 +327,7 @@ export function rotasCadastros(r) {
     exigir('config'),
     h((req, res) => {
       const b = req.body || {};
+      if (SAAS && BACKUP_DO_PROVEDOR.some((k) => k in b)) falha('Esta opção é gerenciada pelo provedor do sistema');
       if (b.backup_pasta) validarPasta(texto(b.backup_pasta, 'Pasta de backup', { max: 300 }));
       const up = db.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor');
       db.transaction(() => {
