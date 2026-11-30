@@ -69,6 +69,7 @@ const tamanho = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', '
 
 export default async function (el) {
   const cfg = await api.get('/config');
+  const saas = estado.loja?.modo === 'saas'; // no SaaS a pasta e as opções de backup são do servidor
   el.innerHTML = `
     <form data-form>
       <div class="card"><h3>Dados da empresa</h3><p class="muted">Aparecem no comprovante de venda.</p>${formHtml(CAMPOS, cfg)}</div>
@@ -97,18 +98,18 @@ export default async function (el) {
     <div class="card mt">
       <div class="card-head"><h3>Backup</h3><div class="acoes"><button class="btn btn-primary" data-agora>Fazer backup agora</button><button class="btn" data-baixar>Baixar uma cópia</button></div></div>
       <div data-status></div>
-      <form data-form-backup class="mt">${formHtml(BACKUP, { ...cfg, backup_auto: cfg.backup_auto === '1' })}
+      ${saas ? '' : `<form data-form-backup class="mt">${formHtml(BACKUP, { ...cfg, backup_auto: cfg.backup_auto === '1' })}
         <div class="toolbar mt" style="margin-bottom:0"><span class="spacer"></span><button class="btn">Salvar opções de backup</button></div>
-      </form>
+      </form>`}
       <div data-arquivos class="mt"></div>
-      <details class="mt"><summary><b>Como restaurar um backup</b></summary>
+      ${saas ? '' : `<details class="mt"><summary><b>Como restaurar um backup</b></summary>
         <ol class="muted">
           <li>Feche a janela preta do sistema (ou pare o servidor).</li>
           <li>Na pasta do sistema, abra <code>data</code> e renomeie o <code>pdv.db</code> atual para <code>pdv-antigo.db</code>. Apague também <code>pdv.db-wal</code> e <code>pdv.db-shm</code>, se existirem.</li>
           <li>Copie o arquivo de backup escolhido (ex.: <code>pdv-2026-11-27.db</code>) para a pasta <code>data</code> e renomeie-o para <code>pdv.db</code>.</li>
           <li>Inicie o sistema de novo com o <code>iniciar.bat</code>.</li>
         </ol>
-      </details>
+      </details>`}
     </div>`;
 
   async function status() {
@@ -117,9 +118,9 @@ export default async function (el) {
       el.querySelector('[data-status]').innerHTML = `
         ${s.erro ? `<div class="aviso danger">Último erro de backup: ${esc(s.erro)}</div>` : ''}
         ${!s.automatico ? '<div class="aviso warn">O backup automático está desligado.</div>' : ''}
-        <div class="grid grid-2">
+        <div class="grid ${saas ? '' : 'grid-2'}">
           <div class="kpi"><span class="rotulo">Último backup</span><span class="valor" style="font-size:18px">${s.ultimo ? dataHoraBR(s.ultimo) : 'Nunca'}</span></div>
-          <div class="kpi"><span class="rotulo">Pasta</span><span class="mono" style="word-break:break-all">${esc(s.pasta)}</span></div>
+          ${saas ? '' : `<div class="kpi"><span class="rotulo">Pasta</span><span class="mono" style="word-break:break-all">${esc(s.pasta)}</span></div>`}
         </div>`;
       el.querySelector('[data-arquivos]').innerHTML = tabela(
         [
@@ -166,8 +167,8 @@ export default async function (el) {
       erroToast(err);
     }
   };
-  const formB = el.querySelector('[data-form-backup]');
-  formB.onsubmit = async (e) => {
+  const formB = el.querySelector('[data-form-backup]'); // não existe no SaaS (o backup é gerido pelo servidor)
+  if (formB) formB.onsubmit = async (e) => {
     e.preventDefault();
     try {
       const d = lerForm(formB, BACKUP);

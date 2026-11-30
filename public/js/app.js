@@ -46,7 +46,24 @@ window.addEventListener('sessao-expirada', () => {
   }
 });
 
+function telaSuspensa() {
+  if (limparPagina) limparPagina();
+  limparPagina = null;
+  estado.token = null;
+  raiz.innerHTML = `
+    <div class="login-wrap"><div class="card login">
+      <div class="brand"><div class="brand-logo">${icone('cadeado')}</div><div>PDV Web<small>Loja indisponível</small></div></div>
+      <p style="margin:0">Esta loja está suspensa. Fale com o suporte.</p>
+    </div></div>`;
+}
+window.addEventListener('loja-suspensa', telaSuspensa);
+
 async function iniciar() {
+  try {
+    estado.loja = await api.get('/loja');
+  } catch (e) {
+    if (e.suspensa) return;
+  }
   let token = null;
   try {
     token = localStorage.getItem('pdv_token');
@@ -69,7 +86,7 @@ function telaLogin() {
   limparPagina = null;
   raiz.innerHTML = `
     <div class="login-wrap"><div class="card login">
-      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>PDV Web<small>Ponto de venda e gestão comercial</small></div></div>
+      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>${esc(estado.loja?.fantasia || estado.loja?.nome || 'PDV Web')}<small>Ponto de venda e gestão comercial</small></div></div>
       <form>
         <div class="field"><label for="lg">Login</label><input id="lg" name="login" autocomplete="username" required autofocus></div>
         <div class="field"><label for="sn">Senha</label><input id="sn" name="senha" type="password" autocomplete="current-password" required></div>

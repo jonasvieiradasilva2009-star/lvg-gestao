@@ -73,6 +73,9 @@ apiPainel.use(rotaInexistente);
 const painel = express.Router();
 painel.use('/api/painel', semCache, apiPainel);
 painel.use('/api', semCache, rotaInexistente);
+// O painel reaproveita só o CSS e o core.js da loja; o resto de public/js não é servido neste host.
+painel.use('/css', express.static(path.join(__dirname, '..', 'public', 'css')));
+painel.get('/js/core.js', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'js', 'core.js')));
 painel.use(express.static(path.join(__dirname, '..', 'public', 'painel'), { index: 'index.html' }));
 painel.use((_req, _res, next) => next(new HttpError(404, 'Página não encontrada')));
 

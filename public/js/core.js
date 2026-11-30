@@ -1,6 +1,6 @@
 // Utilidades do frontend: API, modais, formulários, tabelas, toast, CSV e formatação.
 
-export const estado = { token: null, usuario: null, permissoes: [], modulos: {}, config: {}, liberacoes: {} };
+export const estado = { loja: null, token: null, usuario: null, permissoes: [], modulos: {}, config: {}, liberacoes: {} };
 
 // ---------- Permissões e liberação pelo gerente ----------
 const liberacaoValida = (perm) => {
@@ -105,6 +105,10 @@ export async function api(metodo, rota, corpo, opts = {}) {
       delete estado.liberacoes[dados.permissao];
       if (await pedirLiberacao(dados.permissao, dados.erro)) return api(metodo, rota, corpo, { ...opts, semLiberacao: true });
       throw new Error('Operação não liberada');
+    }
+    if (res.status === 403 && dados?.loja_suspensa) {
+      window.dispatchEvent(new CustomEvent('loja-suspensa'));
+      throw Object.assign(new Error(dados.erro || 'Esta loja está suspensa. Fale com o suporte.'), { suspensa: true });
     }
     throw new Error(dados?.erro || `Erro ${res.status}`);
   }
