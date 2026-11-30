@@ -26,6 +26,8 @@ export function senhaTemp() {
 
 /** Cria a pasta e o banco da loja, com o administrador inicial (troca de senha obrigatória). */
 export function criarBancoLoja(id, { empresa, admin }) {
+  // Nunca reaproveita uma pasta existente: poderia ser de outra loja (id reutilizado).
+  if (fs.existsSync(pastaLoja(id))) throw new HttpError(409, 'Já existe uma pasta de dados para esta loja');
   fs.mkdirSync(pastaLoja(id), { recursive: true });
   const conn = abrirBanco(arquivoLoja(id), { seed: false, empresa });
   try {

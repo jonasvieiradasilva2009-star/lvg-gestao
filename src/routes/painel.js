@@ -132,6 +132,7 @@ export function rotasPainel(r) {
         throw e;
       }
       let criado;
+      const pastaJaExistia = fs.existsSync(pastaLoja(id));
       try {
         criado = criarBancoLoja(id, {
           empresa: { empresa_nome: nome, empresa_fantasia: fantasia, empresa_cnpj: cnpj },
@@ -140,7 +141,7 @@ export function rotasPainel(r) {
         central().prepare('UPDATE lojas SET admin_usuario_id = ? WHERE id = ?').run(criado.usuarioId, id);
       } catch (e) {
         central().prepare('DELETE FROM lojas WHERE id = ?').run(id);
-        fs.rmSync(pastaLoja(id), { recursive: true, force: true });
+        if (!pastaJaExistia) fs.rmSync(pastaLoja(id), { recursive: true, force: true });
         throw e;
       }
       registrarEvento(req.operador.id, id, 'criar_loja', apelido);
@@ -177,7 +178,7 @@ export function rotasPainel(r) {
       return naLoja(loja.id, (conn) => {
         const senha = senhaTemp();
         const hash = bcrypt.hashSync(senha, 10);
-        let alvo = loja.admin_usuario_id ? conn.prepare('SELECT id, login FROM usuarios WHERE id = ?').get(loja.admin_usuario_id) : null;
+        let alvo = loja.admin_usuario_id ? conn.prepare("SELECT id, login FROM usuarios WHERE id = ? AND perfil = 'admin'").get(loja.admin_usuario_id) : null;
         if (!alvo) {
           // O admin principal foi apagado: usa o usuário escolhido (precisa ser admin) ou recria.
           const admins = conn.prepare("SELECT id, nome, login, ativo FROM usuarios WHERE perfil = 'admin' ORDER BY id").all();

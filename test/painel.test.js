@@ -211,3 +211,34 @@ test('backup da loja baixa um SQLite válido', async () => {
   const sobras = fs.readdirSync(dir).filter((f) => f.startsWith('backup-painel'));
   assert.deepEqual(sobras, []);
 });
+
+test('nova senha com principal rebaixado não entrega senha a usuário não-admin', async () => {
+  const r = await ok(novaLoja('rebaixado'));
+  const id = r.loja.id;
+  const loja = usarLoja(id);
+  try {
+    loja.conn.prepare("UPDATE usuarios SET perfil = 'caixa' WHERE id = ?").run(r.loja.admin_usuario_id);
+  } finally {
+    loja.liberar();
+  }
+  // Sem nenhum admin: recria um admin e atualiza o id.
+  const n = await ok(chamar(P, 'POST', `/api/painel/lojas/${id}/nova-senha-admin`, {}, token));
+  assert.equal(n.login, 'admin');
+  const l = await ok(chamar('rebaixado.localhost', 'POST', '/api/auth/login', { login: 'admin', senha: n.senha_temporaria }));
+  assert.equal(l.usuario.perfil, 'admin');
+  assert.notEqual(l.usuario.id, r.loja.admin_usuario_id);
+  // O ex-admin segue como caixa, sem senha nova.
+  assert.equal(central().prepare('SELECT admin_usuario_id a FROM lojas WHERE id = ?').get(id).a, l.usuario.id);
+});
+
+test('pasta de dados já existente não é usada nem apagada ao criar loja', async () => {
+  const proximo = central().prepare("SELECT COALESCE(MAX(seq), 0) + 1 n FROM sqlite_sequence WHERE name = 'lojas'").get().n;
+  const pasta = path.join(dir, 'lojas', String(proximo));
+  fs.mkdirSync(pasta, { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'marcador.txt'), 'dados de outra loja');
+  const linhas = central().prepare('SELECT COUNT(*) n FROM lojas').get().n;
+  await erro(novaLoja('colisao'), 409, /pasta de dados/);
+  assert.ok(fs.existsSync(path.join(pasta, 'marcador.txt')));
+  assert.equal(central().prepare('SELECT COUNT(*) n FROM lojas').get().n, linhas);
+  fs.rmSync(pasta, { recursive: true, force: true });
+});

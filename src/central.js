@@ -6,7 +6,7 @@ import { HttpError } from './util.js';
 
 const SQL_CENTRAL = `
 CREATE TABLE IF NOT EXISTS lojas (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   apelido TEXT NOT NULL UNIQUE COLLATE NOCASE,
   nome TEXT NOT NULL,
   cnpj TEXT,

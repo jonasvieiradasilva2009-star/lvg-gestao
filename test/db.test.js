@@ -135,3 +135,11 @@ test('apelido duplicado é recusado pelo banco central', () => {
   ins();
   assert.throws(ins, (e) => e.code === 'SQLITE_CONSTRAINT_UNIQUE');
 });
+
+test('criarBancoLoja recusa pasta já existente e não a altera', () => {
+  const pasta = pastaLoja(301);
+  fs.mkdirSync(pasta, { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'marcador.txt'), 'x');
+  assert.throws(() => criarBancoLoja(301, { empresa: emp, admin: { nome: 'A', login: 'a' } }), /Já existe uma pasta/);
+  assert.deepEqual(fs.readdirSync(pasta), ['marcador.txt']);
+});
