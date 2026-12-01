@@ -13,6 +13,7 @@ const ORIGEM = {
 /** Abre o assistente. Retorna o resumo da importação ou null. */
 export function entradaXmlModal() {
   let nota = null;
+  let xmlBruto = '';
   let itens = []; // estado de cada item
   let passo = -1; // -1 = escolher arquivo; 0..n-1 = itens; n = resumo
   let fornecedorExistente = null;
@@ -82,7 +83,8 @@ export function entradaXmlModal() {
           const arq = e.target.files[0];
           if (!arq) return;
           try {
-            nota = lerNFe(await arq.text());
+            xmlBruto = await arq.text();
+            nota = lerNFe(xmlBruto);
             box.innerHTML = '<p class="muted">Conferindo os produtos da nota...</p>';
             const [analise, cats] = await Promise.all([
               api.post('/nfe/analisar', { chave: nota.chave, cnpj: nota.emitente.cnpj, itens: nota.itens.map((i) => ({ cProd: i.cProd, cEAN: i.cEAN, cEANTrib: i.cEANTrib })) }),
@@ -325,6 +327,7 @@ export function entradaXmlModal() {
           btn.disabled = true;
           try {
             resultado = await api.post('/nfe/importar', {
+              xml: xmlBruto,
               chave: nota.chave,
               numero: nota.numero,
               serie: nota.serie,

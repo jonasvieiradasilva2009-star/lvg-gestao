@@ -501,6 +501,45 @@ test('entrada por XML da NF-e: análise, vínculo, produto novo, fator, contas e
   assert.equal(lista.length, 2);
 });
 
+test('entrada por XML da NF-e: guarda o XML original e valida contra a chave', async () => {
+  const refri = produtoPorCodigo('0001');
+  const montar = (chave) => ({
+    chave,
+    numero: '777',
+    serie: '1',
+    emissao: '2026-11-21T10:00:00-03:00',
+    valor_total: 10,
+    fornecedor: { cnpj: '12.345.678/0001-90', nome: 'Distribuidora Exemplo LTDA' },
+    itens: [{ acao: 'vincular', produto_id: refri.id, quantidade: 1, fator: 1, custo_total: 10 }],
+    contas: [],
+  });
+  const xmlDe = (chave) => '<nfeProc><infNFe Id="NFe' + chave + '"></infNFe></nfeProc>';
+  const chA = '35261112345678000190550010000007771000000011';
+  const chB = '35261112345678000190550010000007771000000022';
+  const chC = '35261112345678000190550010000007771000000033';
+  const chD = '35261112345678000190550010000007771000000044';
+
+  const base = produtoPorCodigo('0001').estoque;
+  const r = await ok(chamar('POST', '/nfe/importar', { ...montar(chA), xml: xmlDe(chA) }, admin));
+  const lin = db.prepare("SELECT * FROM xml_fiscal WHERE tipo='nfe_entrada' AND ref_id=?").get(r.nota_id);
+  assert.equal(lin.xml, xmlDe(chA));
+  assert.equal(lin.chave, chA);
+  assert.equal(produtoPorCodigo('0001').estoque, base + 1);
+
+  // XML de outra nota: recusado e nada é importado.
+  await erro(chamar('POST', '/nfe/importar', { ...montar(chB), xml: xmlDe(chA) }, admin), 400, /não corresponde à nota/);
+  assert.equal(produtoPorCodigo('0001').estoque, base + 1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM notas_entrada WHERE chave=?').get(chB).n, 0);
+
+  // XML grande demais.
+  const grande = xmlDe(chC) + ' '.repeat(1_048_576);
+  await erro(chamar('POST', '/nfe/importar', { ...montar(chC), xml: grande }, admin), 400, /não corresponde à nota|grande/);
+
+  // Sem XML: importa normalmente, sem linha em xml_fiscal.
+  const r4 = await ok(chamar('POST', '/nfe/importar', montar(chD), admin));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM xml_fiscal WHERE tipo='nfe_entrada' AND ref_id=?").get(r4.nota_id).n, 0);
+});
+
 test('produto com NCM e alíquota de imposto própria; configuração de imposto e markup', async () => {
   await erro(chamar('POST', '/produtos', { nome: 'NCM ruim', preco_venda: 1, ncm: '123' }, admin), 400, /NCM/);
   const p = await ok(chamar('POST', '/produtos', { nome: 'Com imposto', preco_venda: 10, preco_custo: 5, ncm: '22021000', aliquota_imposto: 7.5 }, admin));

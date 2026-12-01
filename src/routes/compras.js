@@ -74,6 +74,10 @@ export function rotasCompras(r) {
       if (itens.length > 990) falha('Itens demais na nota');
       const contas = Array.isArray(b.contas) ? b.contas : [];
 
+      // XML original da nota (opcional): guardado para o contador. Precisa ser da mesma chave.
+      const xml = typeof b.xml === 'string' && b.xml.trim() ? b.xml : null;
+      if (xml && (xml.length > 1_048_576 || !xml.includes(`Id="NFe${chave}"`))) falha('O XML enviado não corresponde à nota');
+
       // Cadastrar produto novo exige produtos.editar (ou liberação do gerente).
       if (itens.some((i) => i?.acao === 'novo') && !req.permissoes.includes('produtos.editar') && !usarLiberacao(req, res, 'produtos.editar'))
         throw erroPermissao('produtos.editar', 'Cadastrar produtos novos precisa de permissão. Peça a liberação de um gerente.');
@@ -194,6 +198,8 @@ export function rotasCompras(r) {
         resumo.nota_id = db
           .prepare('INSERT INTO notas_entrada (chave, numero, serie, emissao, fornecedor_id, valor_total, usuario_id, data) VALUES (?,?,?,?,?,?,?,?)')
           .run(chave, numero, serie, emissao, forn.id, valorTotal, req.usuario.id, dt).lastInsertRowid;
+        if (xml)
+          db.prepare("INSERT INTO xml_fiscal (tipo, ref_id, chave, xml, criado_em) VALUES ('nfe_entrada', ?, ?, ?, ?)").run(resumo.nota_id, chave, xml, agora());
         return resumo;
       })();
       res.status(201).json(out);
