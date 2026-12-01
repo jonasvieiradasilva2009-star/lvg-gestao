@@ -130,6 +130,32 @@ test('recriarDemo apaga o que o visitante fez', async () => {
   assert.ok(!depois.some((p) => p.nome === 'Produto do visitante'));
 });
 
+test('depois de recriar, o painel mostra vendas de hoje e do mês', async () => {
+  recriarDemo();
+  const t = (await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }))).token;
+  const dash = await ok(chamar(D, 'GET', '/api/dashboard', undefined, t));
+  assert.ok(dash.hoje.qtd >= 2 && dash.hoje.total > 0, JSON.stringify(dash.hoje));
+  assert.ok(dash.mes.total > 0, JSON.stringify(dash.mes));
+
+  // As vendas de hoje nunca ficam no futuro e o caixa do dia fecha depois da última venda.
+  const uso = usarLoja(demoId);
+  try {
+    const c = uso.conn;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const d = new Date();
+    const agoraLocal = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+    assert.ok(c.prepare('SELECT MAX(data) m FROM vendas').get().m <= agoraLocal);
+    assert.equal(c.prepare("SELECT COUNT(*) n FROM caixas WHERE status <> 'FECHADO'").get().n, 0);
+    const foraDoCaixa = c
+      .prepare('SELECT COUNT(*) n FROM vendas v JOIN caixas x ON x.id = v.caixa_id WHERE v.data < x.abertura OR v.data > x.fechamento')
+      .get().n;
+    assert.equal(foraDoCaixa, 0);
+    assert.deepEqual(c.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    uso.liberar();
+  }
+});
+
 test('o token continua válido depois de recriar', async () => {
   const t = (await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }))).token;
   recriarDemo();

@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { SAAS, DEMO_APELIDO } from './modo.js';
 import { central, lojaPorApelido } from './central.js';
 import { criarBancoLoja, usarLoja, senhaTemp } from './lojas.js';
-import { r2, r3, hoje, addDias, HttpError } from './util.js';
+import { r2, r3, addDias, HttpError } from './util.js';
 
 const HORA_RECRIACAO = 4;
 const FUSO = 'America/Sao_Paulo';
@@ -79,6 +79,8 @@ export function recriarLojaDemo(id) {
       .all()
       .map((t) => t.name);
 
+    // Âncora dos dados de exemplo (hora local, como agora()): tomada depois do bcrypt, logo antes da transação.
+    const momento = new Date();
     // PRAGMA foreign_keys não muda dentro de transação: desliga antes e religa no finally.
     conn.pragma('foreign_keys = OFF');
     try {
@@ -90,8 +92,8 @@ export function recriarLojaDemo(id) {
         cfg.run('empresa_fantasia', 'Mercadinho Exemplo');
         cfg.run('empresa_endereco', 'Rua do Exemplo, 100 - Centro - São Paulo/SP');
         cfg.run('demo_loja', '1');
-        cfg.run('demo_recriada_em', new Date().toISOString());
-        semear(conn, senhas);
+        cfg.run('demo_recriada_em', momento.toISOString());
+        semear(conn, senhas, momento);
       })();
     } finally {
       conn.pragma('foreign_keys = ON');
@@ -172,13 +174,21 @@ function ean13(n) {
   return base + ((10 - (soma % 10)) % 10);
 }
 
-const hm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}:00`;
+const p2 = (n) => String(n).padStart(2, '0');
+/** Segundos desde a meia-noite -> 'HH:MM:SS'. */
+const hms = (s) => `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`;
+/** Dia local 'YYYY-MM-DD' (o mesmo critério de hoje() e agora()). */
+const diaLocal = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 
-/** Usuários, cadastros e 30 dias de vendas (um caixa FECHADO por dia), relativos a hoje. */
-function semear(conn, senhas) {
+/**
+ * Usuários, cadastros e vendas relativos a `momento` (a recriação): um caixa FECHADO por dia nos 30 dias
+ * anteriores e outro no próprio dia, com vendas entre 00:05 e 5 minutos antes de `momento` (nunca no futuro).
+ */
+function semear(conn, senhas, momento) {
   const rnd = sequencia(20261201);
   const int = (n) => Math.floor(rnd() * n);
-  const criado = `${addDias(hoje(), -DIAS - 1)} 08:00:00`;
+  const diaHoje = diaLocal(momento);
+  const criado = `${addDias(diaHoje, -DIAS - 1)} 08:00:00`;
 
   const insU = conn.prepare(
     'INSERT INTO usuarios (id, nome, login, senha_hash, perfil, ativo, criado_em, trocar_senha) VALUES (?,?,?,?,?,1,?,0)'
@@ -224,16 +234,17 @@ function semear(conn, senhas) {
   );
   const insPag = conn.prepare('INSERT INTO venda_pagamentos (venda_id, forma, valor) VALUES (?,?,?)');
   const upEst = conn.prepare('UPDATE produtos SET estoque = ? WHERE id = ?');
+  const upCaixa = conn.prepare('UPDATE caixas SET valor_informado = ?, valor_esperado = ? WHERE id = ?');
   const VALOR_INICIAL = 100;
 
-  for (let d = DIAS; d >= 1; d--) {
-    const dia = addDias(hoje(), -d);
-    // O caixa é aberto antes da primeira venda; o esperado é atualizado no fechamento.
-    const caixaId = Number(insCaixa.run(ID_CAIXA, `${dia} 08:00:00`, `${dia} 18:30:00`, VALOR_INICIAL, VALOR_INICIAL, VALOR_INICIAL).lastInsertRowid);
+  /** Um caixa FECHADO do usuário `caixa` no `dia`, com uma venda em cada horário (segundos, em ordem). */
+  const diaDeVendas = (dia, abertura, fechamento, horarios) => {
+    const caixaId = Number(
+      insCaixa.run(ID_CAIXA, `${dia} ${hms(abertura)}`, `${dia} ${hms(fechamento)}`, VALOR_INICIAL, VALOR_INICIAL, VALOR_INICIAL).lastInsertRowid
+    );
     let dinheiro = 0;
-    const horarios = Array.from({ length: 1 + int(4) }, () => 510 + int(570)).sort((a, b) => a - b); // 08:30 a 17:59
-    for (const min of horarios) {
-      const data = `${dia} ${hm(min)}`;
+    for (const seg of horarios) {
+      const data = `${dia} ${hms(seg)}`;
       const itens = [];
       for (let k = 1 + int(4); k > 0; k--) {
         const p = produtos[int(produtos.length)];
@@ -242,7 +253,12 @@ function semear(conn, senhas) {
         if (p.estoque < qtd) continue;
         itens.push({ p, qtd, total: r2(qtd * p.venda) });
       }
-      if (!itens.length) continue;
+      // Sorteados sem estoque: leva 1 unidade do primeiro produto que tiver (toda venda tem item).
+      if (!itens.length) {
+        const p = produtos.find((x) => x.estoque >= 1);
+        if (!p) continue;
+        itens.push({ p, qtd: 1, total: r2(p.venda) });
+      }
       const total = r2(itens.reduce((s, i) => s + i.total, 0));
       const forma = FORMAS[int(FORMAS.length)];
       const pago = forma === 'DINHEIRO' ? Math.ceil(total / 10) * 10 : total;
@@ -259,8 +275,23 @@ function semear(conn, senhas) {
       insPag.run(vendaId, forma, pago);
     }
     const esperado = r2(VALOR_INICIAL + dinheiro);
-    conn.prepare('UPDATE caixas SET valor_informado = ?, valor_esperado = ? WHERE id = ?').run(esperado, esperado, caixaId);
+    upCaixa.run(esperado, esperado, caixaId);
+  };
+
+  // Dias anteriores: caixa das 08:00 às 18:30, de 1 a 4 vendas entre 08:30 e 17:59.
+  for (let d = DIAS; d >= 1; d--) {
+    const horarios = Array.from({ length: 1 + int(4) }, () => (510 + int(570)) * 60).sort((a, b) => a - b);
+    diaDeVendas(addDias(diaHoje, -d), 8 * 3600, 18 * 3600 + 1800, horarios);
   }
+
+  // Hoje (o painel abre com vendas do dia e do mês): de 2 a 4 vendas entre 00:05 e 5 minutos antes da
+  // recriação. Logo depois da meia-noite a janela vira 00:00 até agora; nunca fica no futuro.
+  const agoraSeg = momento.getHours() * 3600 + momento.getMinutes() * 60 + momento.getSeconds();
+  let ini = 300;
+  let fim = agoraSeg - 300;
+  if (fim < ini + 60) [ini, fim] = [0, agoraSeg];
+  const horarios = Array.from({ length: 2 + int(3) }, () => ini + int(fim - ini + 1)).sort((a, b) => a - b);
+  diaDeVendas(diaHoje, ini, Math.min(agoraSeg, horarios.at(-1) + 60), horarios);
 }
 
 // ---------- Agendamento ----------
