@@ -1,12 +1,30 @@
 // Loja de demonstração (SaaS): criação, dados de exemplo e recriação diária às 04:00 de São Paulo.
 import bcrypt from 'bcryptjs';
 import { SAAS, DEMO_APELIDO } from './modo.js';
-import { central, lojaPorApelido } from './central.js';
+import { central, lojaPorApelido, validarApelido } from './central.js';
 import { criarBancoLoja, usarLoja, senhaTemp } from './lojas.js';
+import { bancoAtual } from './db.js';
 import { r2, r3, addDias, HttpError } from './util.js';
 
 const HORA_RECRIACAO = 4;
 const FUSO = 'America/Sao_Paulo';
+
+// Apelido da demo inválido ou reservado (ex.: www, painel): recusa a partida com uma mensagem clara.
+if (SAAS && DEMO_APELIDO) {
+  try {
+    validarApelido(DEMO_APELIDO);
+  } catch (e) {
+    throw new Error(`DEMO_APELIDO inválido ("${DEMO_APELIDO}"): ${e.message}`);
+  }
+}
+
+/** Acima deste tamanho de banco a demo só aceita leituras até a próxima recriação (protege o disco das lojas reais). */
+const LIMITE_DEMO_BYTES = 50 * 1024 * 1024;
+let limiteDemo = LIMITE_DEMO_BYTES;
+/** Só para testes: troca o limite (sem argumento, volta ao padrão). */
+export const _definirLimiteDemoParaTeste = (bytes = LIMITE_DEMO_BYTES) => {
+  limiteDemo = bytes;
+};
 
 /** A loja é a de demonstração? */
 export const ehDemo = (loja) => !!DEMO_APELIDO && String(loja?.apelido ?? '').toLowerCase() === DEMO_APELIDO;
@@ -27,7 +45,19 @@ export function bloquearNaDemo(req, _res, next) {
   if (req.painel || !ehDemo(req.loja)) return next();
   const p = req.path.toLowerCase().replace(/(.)\/+$/, '$1'); // as rotas do Express não diferenciam maiúsculas
   if (BLOQUEADAS.some(([metodos, re]) => metodos.includes(req.method) && re.test(p))) return next(new HttpError(403, NA_DEMO));
+  if (req.method !== 'GET' && req.method !== 'HEAD' && tamanhoBanco() > limiteDemo) return next(new HttpError(403, NA_DEMO));
   next();
+}
+
+/** Tamanho do banco da requisição em bytes (PRAGMAs, sem ler o arquivo). Sem banco no contexto: 0. */
+function tamanhoBanco() {
+  let conn;
+  try {
+    conn = bancoAtual();
+  } catch {
+    return 0;
+  }
+  return conn.pragma('page_count', { simple: true }) * conn.pragma('page_size', { simple: true });
 }
 
 /** Cria a loja demo (central + banco + dados) se ainda não existir. */
@@ -95,6 +125,9 @@ export function recriarLojaDemo(id) {
         cfg.run('demo_recriada_em', momento.toISOString());
         semear(conn, senhas, momento);
       })();
+      // Devolve ao disco o espaço do que o visitante gravou (DELETE não encolhe o arquivo) e esvazia o WAL.
+      conn.exec('VACUUM');
+      conn.pragma('wal_checkpoint(TRUNCATE)');
     } finally {
       conn.pragma('foreign_keys = ON');
     }

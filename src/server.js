@@ -96,6 +96,7 @@ painel.use((_req, _res, next) => next(new HttpError(404, 'Página não encontrad
 
 // Loja pelo endereço: define req.loja (ou req.painel) e o banco da requisição.
 app.use(resolverHost);
+// Travas da demo antes da autenticação, de propósito: a demo é pública e responde 403 mesmo sem token.
 app.use(bloquearNaDemo);
 app.use((req, res, next) => (req.painel ? painel(req, res, next) : next()));
 

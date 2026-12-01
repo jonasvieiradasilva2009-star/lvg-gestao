@@ -282,3 +282,75 @@ test('painel: ações perigosas na loja demo respondem 403', async () => {
   }
   assert.equal(central().prepare('SELECT status FROM lojas WHERE id = ?').get(demoId).status, 'ativa');
 });
+
+// ---------- Limites da demo: disco, backup e apelido ----------
+const { _definirLimiteDemoParaTeste } = await import('../src/demo.js');
+const { backupTodasLojas } = await import('../src/backup.js');
+const { pastaLoja } = await import('../src/lojas.js');
+
+test('limite de tamanho: acima dele a demo recusa escritas, mas leituras e lojas normais seguem', async () => {
+  const t = await tokenDe(D, 'demo', 'demo');
+  const R = 'real1.localhost';
+  const tr = await tokenDe(R, 'admin', 'Real-Forte-1');
+  _definirLimiteDemoParaTeste(1); // qualquer banco passa de 1 byte
+  try {
+    const r = await chamar(D, 'POST', '/api/produtos', { codigo: 'CHEIO-1', nome: 'Não cabe', preco_venda: 1 }, t);
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.equal(r.body.erro, MSG_DEMO);
+    await ok(chamar(D, 'GET', '/api/produtos', undefined, t));
+    await ok(chamar(R, 'POST', '/api/produtos', { codigo: 'REAL-1', nome: 'Produto real', preco_venda: 1 }, tr));
+  } finally {
+    _definirLimiteDemoParaTeste();
+  }
+  await ok(chamar(D, 'POST', '/api/produtos', { codigo: 'CABE-1', nome: 'Cabe de novo', preco_venda: 1 }, t));
+});
+
+test('backupTodasLojas pula a demo e faz o das lojas normais', async () => {
+  const real = central().prepare("SELECT id FROM lojas WHERE apelido = 'real1'").get();
+  await backupTodasLojas();
+  const arquivos = (id) => {
+    const p = path.join(pastaLoja(id), 'backups');
+    return fs.existsSync(p) ? fs.readdirSync(p).filter((n) => n.endsWith('.db')) : [];
+  };
+  assert.deepEqual(arquivos(demoId), []);
+  assert.equal(arquivos(real.id).length, 1);
+});
+
+test('recriar a demo devolve o espaço (VACUUM): o banco não cresce a cada visita', () => {
+  recriarDemo();
+  const paginas = () => {
+    const uso = usarLoja(demoId);
+    try {
+      return uso.conn.pragma('page_count', { simple: true });
+    } finally {
+      uso.liberar();
+    }
+  };
+  const fresco = paginas();
+  const uso = usarLoja(demoId);
+  try {
+    const ins = uso.conn.prepare('INSERT INTO clientes (nome, endereco) VALUES (?, ?)');
+    uso.conn.transaction(() => {
+      for (let i = 0; i < 3000; i++) ins.run(`Visitante ${i}`, 'x'.repeat(1000));
+    })();
+  } finally {
+    uso.liberar();
+  }
+  assert.ok(paginas() > fresco + 500, 'o teste precisa inflar o banco');
+  recriarDemo();
+  assert.ok(paginas() <= fresco + 5, `page_count ${paginas()} contra ${fresco} do banco fresco`);
+});
+
+test('DEMO_APELIDO reservado ou inválido impede a partida', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { pathToFileURL } = await import('node:url');
+  const alvo = pathToFileURL(path.resolve('src/demo.js')).href;
+  for (const apelido of ['www', 'painel', 'a_b']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(alvo)})`], {
+      env: { ...process.env, MODO: 'saas', SAAS_DOMINIO: 'localhost', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pdv-apelido-')), DEMO_APELIDO: apelido },
+      encoding: 'utf8',
+    });
+    assert.notEqual(r.status, 0, apelido);
+    assert.match(r.stderr, /DEMO_APELIDO/, apelido);
+  }
+});

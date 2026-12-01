@@ -5,6 +5,7 @@ import { db, st, DATA_DIR, lerConfig, comBanco, lojaAtual } from './db.js';
 import { SAAS } from './modo.js';
 import { listarLojas, copiarCentral } from './central.js';
 import { pastaLoja, usarLoja } from './lojas.js';
+import { ehDemo } from './demo.js';
 import { agora, hoje, HttpError } from './util.js';
 
 const RE_ARQUIVO = /^pdv-\d{4}-\d{2}-\d{2}\.db$/;
@@ -93,7 +94,7 @@ export async function backupTodasLojas() {
   let ok = 0;
   let falhas = 0;
   for (const loja of listarLojas()) {
-    if (loja.status !== 'ativa') continue;
+    if (loja.status !== 'ativa' || ehDemo(loja)) continue; // a demo é recriada todo dia: não guarda cópias
     let uso;
     try {
       uso = usarLoja(loja.id);
