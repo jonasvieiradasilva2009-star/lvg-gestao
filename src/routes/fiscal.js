@@ -2,7 +2,8 @@
 import { db } from '../db.js';
 import { exigir } from '../auth.js';
 import { h, int, texto, HttpError } from '../util.js';
-import { emitirNfce, consultarNfce, cancelarNfce, danfeNfce } from '../fiscal.js';
+import { emitirNfce, consultarNfce, cancelarNfce, danfeNfce, buscarXmlsFaltantes, configNfce, verificarConfig } from '../fiscal.js';
+import { periodoFiscal, relatorioFiscal, csvFiscal, zipFiscal } from '../relatorio-fiscal.js';
 
 /** O operador só mexe na NFC-e das próprias vendas, a menos que veja as vendas de todos. */
 function vendaPermitida(req) {
@@ -42,6 +43,46 @@ export function rotasFiscal(r) {
     h(async (req, res) => {
       const html = await danfeNfce(vendaPermitida(req));
       res.type('html').send(html);
+    })
+  );
+
+  // Relatório para o contador.
+  const relatorio = (q) => {
+    const { ini, fim } = periodoFiscal(q.ini, q.fim);
+    return relatorioFiscal(ini, fim);
+  };
+
+  r.get('/fiscal/notas', exigir('relatorios'), h((req, res) => res.json(relatorio(req.query))));
+
+  r.get(
+    '/fiscal/notas.csv',
+    exigir('relatorios'),
+    h((req, res) => {
+      const rel = relatorio(req.query);
+      res.type('text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="notas-${rel.ini}-a-${rel.fim}.csv"`);
+      res.send(csvFiscal(rel));
+    })
+  );
+
+  r.post(
+    '/fiscal/xml/buscar',
+    exigir('relatorios'),
+    h(async (req, res) => {
+      const { ini, fim } = periodoFiscal(req.body?.ini, req.body?.fim);
+      verificarConfig(configNfce());
+      res.json(await buscarXmlsFaltantes({ ini, fim }));
+    })
+  );
+
+  r.get(
+    '/fiscal/exportar.zip',
+    exigir('relatorios'),
+    h((req, res) => {
+      const rel = relatorio(req.query);
+      res.type('application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="contador-${rel.ini}-a-${rel.fim}.zip"`);
+      res.send(Buffer.from(zipFiscal(rel)));
     })
   );
 }
