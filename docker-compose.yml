@@ -13,8 +13,11 @@ services:
       SAAS_DOMINIO: ${SAAS_DOMINIO:?defina SAAS_DOMINIO no arquivo .env}
       DEMO_APELIDO: ${DEMO_APELIDO:?defina DEMO_APELIDO no arquivo .env}
       DEMO_WHATSAPP: ${DEMO_WHATSAPP:-}
+      # Fuso das datas e horas gravadas (vendas, caixa, backup). Sem ele o contêiner usa UTC.
+      TZ: ${TZ:-America/Sao_Paulo}
       # As redes do Docker ficam em 172.16.0.0/12. O cloudflared chega ao sistema por
       # essa rede, então é nela que confiamos para ler o IP real do cliente.
+      # 172.16.0.0/12 cobre as faixas padrão das redes "bridge" que o Docker cria (172.17.x a 172.31.x).
       TRUST_PROXY: 172.16.0.0/12
     # Sem "ports": o sistema não fica exposto na internet, só o túnel o alcança.
     healthcheck:
@@ -27,7 +30,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      # Na partida a demo é criada e semeada: dá folga antes de contar as falhas.
+      start_period: 40s
 
   cloudflared:
     image: cloudflare/cloudflared:2025.11.1
