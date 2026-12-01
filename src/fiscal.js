@@ -9,6 +9,7 @@ const URLS = {
   producao: process.env.FOCUS_URL_PRODUCAO || 'https://api.focusnfe.com.br',
 };
 const TIMEOUT_MS = Number(process.env.FOCUS_TIMEOUT_MS) || 40_000;
+const XML_TIMEOUT_MS = Number(process.env.FOCUS_XML_TIMEOUT_MS) || 8000;
 
 // Códigos de forma de pagamento da NFC-e (tPag). PIX = 17 (código oficial da SEFAZ).
 const FORMA_NFCE = { DINHEIRO: '01', CREDITO: '03', DEBITO: '04', CREDIARIO: '05', PIX: '17' };
@@ -143,6 +144,17 @@ export function montarNFCe(vendaId, { cpfCnpj = '', nome = '' } = {}, c = config
   return nota;
 }
 
+/** Configuração (ambiente, endereço e token) da Focus para uma nota já gravada: cada nota usa o ambiente em que foi emitida. */
+function cfgDaNota(n) {
+  const cfg = lerConfig();
+  return {
+    ...configNfce(cfg),
+    ambiente: n.ambiente,
+    base: URLS[n.ambiente],
+    token: n.ambiente === 'producao' ? cfg.nfce_token_producao : cfg.nfce_token_homologacao,
+  };
+}
+
 /** Chamada HTTP à Focus NFe. Lança HttpError com a mensagem da Focus em caso de erro de validação. */
 async function focus(c, metodo, caminho, corpo) {
   let res;
@@ -184,7 +196,7 @@ function gravarResposta(id, d, statusPadrao) {
   db.prepare(
     `UPDATE nfce SET status=?, status_sefaz=COALESCE(?, status_sefaz), mensagem=?, numero=COALESCE(?, numero), serie=COALESCE(?, serie),
        chave=COALESCE(?, chave), qrcode_url=COALESCE(?, qrcode_url), url_consulta=COALESCE(?, url_consulta),
-       caminho_danfe=COALESCE(?, caminho_danfe), caminho_xml=COALESCE(?, caminho_xml), contingencia=?, atualizada_em=? WHERE id=?`
+       caminho_danfe=COALESCE(?, caminho_danfe), caminho_xml=COALESCE(?, caminho_xml), caminho_xml_cancelamento=COALESCE(?, caminho_xml_cancelamento), contingencia=?, atualizada_em=? WHERE id=?`
   ).run(
     status,
     d?.status_sefaz ?? null,
@@ -196,6 +208,7 @@ function gravarResposta(id, d, statusPadrao) {
     d?.url_consulta_nf ?? null,
     d?.caminho_danfe ?? null,
     d?.caminho_xml_nota_fiscal ?? null,
+    d?.caminho_xml_cancelamento ?? null,
     d?.contingencia_offline ? 1 : 0,
     agora(),
     id
@@ -229,7 +242,11 @@ export async function emitirNfce(vendaId, { cpfCnpj, nome } = {}, usuarioId) {
     if (e.semResposta) gravarResposta(id, { mensagem: e.message }, 'sem_resposta');
     throw e;
   }
-  if (r.dados?.status) return gravarResposta(id, r.dados, r.dados.status);
+  if (r.dados?.status) {
+    const nota = gravarResposta(id, r.dados, r.dados.status);
+    await guardarXmlNfce(id);
+    return nota;
+  }
   // Erro de validação ou de configuração na Focus (nota não foi enviada à SEFAZ).
   return gravarResposta(id, { mensagem: msgErroFocus(r) }, 'erro');
 }
@@ -238,12 +255,14 @@ export async function emitirNfce(vendaId, { cpfCnpj, nome } = {}, usuarioId) {
 export async function consultarNfce(vendaId) {
   const ult = ultimaNfce(vendaId);
   if (!ult) throw new HttpError(404, 'Esta venda ainda não tem NFC-e');
-  const c = { ...configNfce(), ambiente: ult.ambiente };
-  c.base = URLS[ult.ambiente];
-  c.token = ult.ambiente === 'producao' ? lerConfig().nfce_token_producao : lerConfig().nfce_token_homologacao;
+  const c = cfgDaNota(ult);
   const r = await focus(c, 'GET', `/v2/nfce/${encodeURIComponent(ult.ref)}`);
   if (r.http === 404) return gravarResposta(ult.id, { mensagem: 'Nota não encontrada na Focus NFe: não chegou a ser emitida. Pode emitir de novo.' }, 'erro');
-  if (r.dados?.status) return gravarResposta(ult.id, r.dados, r.dados.status);
+  if (r.dados?.status) {
+    const nota = gravarResposta(ult.id, r.dados, r.dados.status);
+    await guardarXmlNfce(ult.id);
+    return nota;
+  }
   throw new HttpError(502, msgErroFocus(r));
 }
 
@@ -253,21 +272,110 @@ export async function cancelarNfce(vendaId, justificativa) {
   if (j.length < 15 || j.length > 255) throw new HttpError(400, 'A justificativa do cancelamento deve ter entre 15 e 255 caracteres');
   const ult = ultimaNfce(vendaId);
   if (!ult || ult.status !== 'autorizado') throw new HttpError(400, 'Esta venda não tem NFC-e autorizada para cancelar');
-  const c = { ...configNfce(), ambiente: ult.ambiente, base: URLS[ult.ambiente] };
-  c.token = ult.ambiente === 'producao' ? lerConfig().nfce_token_producao : lerConfig().nfce_token_homologacao;
+  const c = cfgDaNota(ult);
   const r = await focus(c, 'DELETE', `/v2/nfce/${encodeURIComponent(ult.ref)}`, { justificativa: j });
   const d = r.dados || {};
   if (d.status === 'cancelado' || d.codigo === 'already_processed') {
-    db.prepare("UPDATE nfce SET status='cancelado', cancelada_em=?, justificativa_cancelamento=?, mensagem=?, atualizada_em=? WHERE id=?").run(
+    db.prepare("UPDATE nfce SET status='cancelado', cancelada_em=?, justificativa_cancelamento=?, mensagem=?, caminho_xml_cancelamento=COALESCE(?, caminho_xml_cancelamento), atualizada_em=? WHERE id=?").run(
       agora(),
       j,
       d.mensagem_sefaz || d.mensagem || 'Cancelamento homologado',
+      d.caminho_xml_cancelamento ?? null,
       agora(),
       ult.id
     );
+    await guardarXmlNfce(ult.id);
     return db.prepare('SELECT * FROM nfce WHERE id = ?').get(ult.id);
   }
   throw new HttpError(400, 'A SEFAZ não aceitou o cancelamento: ' + msgErroFocus(r));
+}
+
+// ---------- XMLs guardados no banco ----------
+const PAUSA_XML = "(n.xml_falhou_em IS NULL OR n.xml_falhou_em < datetime('now','localtime','-10 minutes'))";
+const SEM_XML_NOTA = "n.status IN ('autorizado','cancelado','denegado') AND NOT EXISTS (SELECT 1 FROM xml_fiscal x WHERE x.tipo='nfce' AND x.ref_id=n.id)";
+const SEM_XML_CANC = "n.status = 'cancelado' AND NOT EXISTS (SELECT 1 FROM xml_fiscal x WHERE x.tipo='nfce_cancelamento' AND x.ref_id=n.id)";
+const PERIODO_PROD = "n.ambiente = 'producao' AND substr(n.criada_em,1,10) BETWEEN ? AND ?";
+
+/** Baixa o conteúdo de um arquivo da Focus (caminho relativo → base do ambiente da nota). */
+async function baixarArquivo(c, caminho) {
+  const url = /^https?:/i.test(caminho) ? caminho : c.base + caminho;
+  const res = await fetch(url, { signal: AbortSignal.timeout(XML_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const xml = await res.text();
+  if (!xml.trim()) throw new Error('arquivo vazio');
+  return xml;
+}
+
+/**
+ * Baixa e guarda no banco o que faltar dos XMLs de uma NFC-e (nota e, se cancelada, cancelamento).
+ * Nunca lança: a falha só é registrada (nfce.xml_falhou_em) para tentar de novo mais tarde.
+ */
+export async function guardarXmlNfce(nfceId) {
+  try {
+    const n = st('SELECT * FROM nfce WHERE id = ?').get(nfceId);
+    if (!n || !['autorizado', 'cancelado', 'denegado'].includes(n.status)) return;
+    const c = cfgDaNota(n);
+    const tem = (tipo) => !!st('SELECT 1 FROM xml_fiscal WHERE tipo = ? AND ref_id = ?').get(tipo, nfceId);
+    const alvos = [];
+    if (!tem('nfce')) alvos.push(['nfce', n.caminho_xml]);
+    if (n.status === 'cancelado' && !tem('nfce_cancelamento')) alvos.push(['nfce_cancelamento', n.caminho_xml_cancelamento]);
+    let falhou = false;
+    for (const [tipo, caminho] of alvos) {
+      try {
+        if (!caminho) throw new Error('caminho do XML ainda não informado pela Focus');
+        const xml = await baixarArquivo(c, caminho);
+        st('INSERT OR IGNORE INTO xml_fiscal (tipo, ref_id, chave, xml, criado_em) VALUES (?,?,?,?,?)').run(tipo, nfceId, n.chave, xml, agora());
+      } catch (e) {
+        falhou = true;
+        console.error(`XML ${tipo} da NFC-e ${nfceId} não baixado: ${e.message}`);
+      }
+    }
+    if (falhou) st('UPDATE nfce SET xml_falhou_em = ? WHERE id = ?').run(agora(), nfceId);
+    else if (n.xml_falhou_em) st('UPDATE nfce SET xml_falhou_em = NULL WHERE id = ?').run(nfceId);
+  } catch (e) {
+    console.error(`Falha ao guardar o XML da NFC-e ${nfceId}: ${e.message}`);
+  }
+}
+
+/** Ids de NFC-e de produção do período que ainda não têm o XML da nota / do cancelamento guardado. */
+export function xmlFaltando(ini, fim) {
+  const ids = (cond) => db.prepare(`SELECT n.id FROM nfce n WHERE ${PERIODO_PROD} AND ${cond} ORDER BY n.id`).all(ini, fim).map((r) => r.id);
+  return { nota: ids(SEM_XML_NOTA), cancelamento: ids(SEM_XML_CANC) };
+}
+
+/** Completa os XMLs que faltam no período (até 25 notas por chamada, 4 downloads ao mesmo tempo). */
+export async function buscarXmlsFaltantes({ ini, fim }) {
+  const pendentes = () =>
+    db
+      .prepare(`SELECT n.* FROM nfce n WHERE ${PERIODO_PROD} AND ((${SEM_XML_NOTA}) OR (${SEM_XML_CANC})) AND ${PAUSA_XML} ORDER BY n.id`)
+      .all(ini, fim);
+  const faltou = (id) => {
+    const { nota, cancelamento } = xmlFaltando(ini, fim);
+    return nota.includes(id) || cancelamento.includes(id);
+  };
+  let baixados = 0;
+  let falhas = 0;
+  const processar = async (n) => {
+    // Sem o caminho do XML (da nota ou do cancelamento), pergunta à Focus primeiro.
+    if (!n.caminho_xml || (n.status === 'cancelado' && !n.caminho_xml_cancelamento)) {
+      try {
+        const r = await focus(cfgDaNota(n), 'GET', `/v2/nfce/${encodeURIComponent(n.ref)}`);
+        if (r.dados?.status) gravarResposta(n.id, r.dados, r.dados.status);
+      } catch (e) {
+        console.error(`Consulta da NFC-e ${n.id} falhou: ${e.message}`);
+      }
+    }
+    await guardarXmlNfce(n.id);
+    if (faltou(n.id)) falhas++;
+    else baixados++;
+  };
+  const fila = pendentes().slice(0, 25);
+  await Promise.all(
+    Array.from({ length: Math.min(4, fila.length) }, async () => {
+      while (fila.length) await processar(fila.shift());
+    })
+  );
+  return { baixados, falhas, restantes: pendentes().length };
 }
 
 /** Baixa o DANFE NFC-e (HTML) da Focus para imprimir. */

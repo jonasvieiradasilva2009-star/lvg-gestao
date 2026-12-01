@@ -218,6 +218,17 @@ CREATE TABLE IF NOT EXISTS nfce (
   justificativa_cancelamento TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_nfce_venda ON nfce(venda_id);
+
+-- XMLs fiscais guardados no banco (NFC-e autorizada/cancelada/denegada e NF-e de compra).
+CREATE TABLE IF NOT EXISTS xml_fiscal (
+  id INTEGER PRIMARY KEY,
+  tipo TEXT NOT NULL CHECK (tipo IN ('nfce','nfce_cancelamento','nfe_entrada')),
+  ref_id INTEGER NOT NULL,
+  chave TEXT,
+  xml TEXT NOT NULL,
+  criado_em TEXT NOT NULL,
+  UNIQUE (tipo, ref_id)
+);
 `;
 
 export const CONFIG_PADRAO = {
@@ -268,6 +279,8 @@ export function abrirBanco(arquivo, { seed = true, empresa = null } = {}) {
   for (const c of ['csosn', 'cfop', 'origem']) if (!colunas('produtos').includes(c)) db.exec(`ALTER TABLE produtos ADD COLUMN ${c} TEXT`);
 
   db.exec(SQL_NFCE);
+  if (!colunas('nfce').includes('caminho_xml_cancelamento')) db.exec('ALTER TABLE nfce ADD COLUMN caminho_xml_cancelamento TEXT');
+  if (!colunas('nfce').includes('xml_falhou_em')) db.exec('ALTER TABLE nfce ADD COLUMN xml_falhou_em TEXT');
 
   const insConfig = db.prepare('INSERT OR IGNORE INTO config (chave, valor) VALUES (?, ?)');
   for (const [k, v] of Object.entries(CONFIG_PADRAO)) insConfig.run(k, v);
