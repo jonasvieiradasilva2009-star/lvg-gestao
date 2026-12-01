@@ -1,0 +1,161 @@
+// Loja de demonstração: criação, dados de exemplo, recriação diária e marca de segurança.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdv-demo-'));
+process.env.MODO = 'saas';
+process.env.SAAS_DOMINIO = 'localhost';
+process.env.DATA_DIR = dir;
+process.env.SEED_DEMO = '0';
+process.env.DEMO_APELIDO = 'demo';
+process.env.DEMO_WHATSAPP = '5511999999999';
+
+const { app } = await import('../src/server.js');
+const { central, fecharCentral } = await import('../src/central.js');
+const { criarBancoLoja, usarLoja, fecharTodas } = await import('../src/lojas.js');
+const { garantirDemo, recriarDemo, recriarLojaDemo, proximaRecriacao, ehDemo } = await import('../src/demo.js');
+
+let srv;
+let porta;
+
+/** Requisição com Host próprio (o fetch não deixa trocar o Host). */
+function chamar(host, metodo, rota, corpo, token) {
+  const dados = corpo === undefined ? null : Buffer.from(JSON.stringify(corpo));
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: porta,
+        method: metodo,
+        path: rota,
+        headers: {
+          Host: host,
+          ...(dados ? { 'Content-Type': 'application/json', 'Content-Length': dados.length } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      },
+      (res) => {
+        const partes = [];
+        res.on('data', (c) => partes.push(c));
+        res.on('end', () => {
+          const texto = Buffer.concat(partes).toString('utf8');
+          let body = texto;
+          if ((res.headers['content-type'] || '').includes('json')) body = JSON.parse(texto);
+          resolve({ status: res.statusCode, body });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (dados) req.write(dados);
+    req.end();
+  });
+}
+const ok = async (p, esperado = [200, 201]) => {
+  const r = await p;
+  assert.ok([].concat(esperado).includes(r.status), `status ${r.status}: ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+
+const D = 'demo.localhost';
+let demoId;
+
+before(async () => {
+  srv = app.listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  porta = srv.address().port;
+});
+after(async () => {
+  await new Promise((r) => srv.close(r));
+  fecharTodas();
+  fecharCentral();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('garantirDemo cria a loja demo com os usuários demo, caixa e admin', async () => {
+  const r = garantirDemo();
+  assert.equal(r.criada, true);
+  demoId = r.id;
+  assert.deepEqual(garantirDemo(), { id: demoId, criada: false });
+  assert.equal(central().prepare('SELECT nome FROM lojas WHERE id = ?').get(demoId).nome, 'Loja de Demonstração');
+  assert.equal(ehDemo({ apelido: 'DEMO' }), true);
+  assert.equal(ehDemo({ apelido: 'outra' }), false);
+  assert.equal(ehDemo(null), false);
+
+  for (const l of ['demo', 'caixa']) {
+    const b = await ok(chamar(D, 'POST', '/api/auth/login', { login: l, senha: l }));
+    assert.equal(b.usuario.trocar_senha, false);
+  }
+  const adm = await chamar(D, 'POST', '/api/auth/login', { login: 'admin', senha: 'admin123' });
+  assert.equal(adm.status, 401);
+});
+
+test('a demo vem com dados', async () => {
+  const t = (await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }))).token;
+  assert.ok((await ok(chamar(D, 'GET', '/api/produtos', undefined, t))).length >= 25);
+  assert.ok((await ok(chamar(D, 'GET', '/api/clientes', undefined, t))).length >= 3);
+  const dash = await ok(chamar(D, 'GET', '/api/dashboard', undefined, t));
+  assert.ok(dash.grafico.reduce((s, d) => s + d.qtd, 0) >= 20);
+
+  // Estoque coerente: nenhum negativo e o saldo bate com as movimentações.
+  const uso = usarLoja(demoId);
+  try {
+    const c = uso.conn;
+    assert.equal(c.prepare('SELECT COUNT(*) n FROM produtos WHERE estoque < 0').get().n, 0);
+    const divergentes = c
+      .prepare('SELECT COUNT(*) n FROM produtos p WHERE abs(p.estoque - (SELECT COALESCE(SUM(quantidade),0) FROM estoque_mov m WHERE m.produto_id = p.id)) > 0.0001')
+      .get().n;
+    assert.equal(divergentes, 0);
+    assert.equal(c.prepare("SELECT COUNT(*) n FROM caixas WHERE status <> 'FECHADO'").get().n, 0);
+    assert.deepEqual(c.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(c.prepare("SELECT valor FROM config WHERE chave = 'demo_loja'").get().valor, '1');
+    assert.equal(c.prepare("SELECT valor FROM config WHERE chave = 'empresa_fantasia'").get().valor, 'Mercadinho Exemplo');
+  } finally {
+    uso.liberar();
+  }
+});
+
+test('recriarDemo apaga o que o visitante fez', async () => {
+  const t = (await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }))).token;
+  const antes = (await ok(chamar(D, 'GET', '/api/produtos', undefined, t))).length;
+  await ok(chamar(D, 'POST', '/api/produtos', { codigo: 'VIS-1', nome: 'Produto do visitante', preco_venda: 5 }, t));
+  assert.equal((await ok(chamar(D, 'GET', '/api/produtos', undefined, t))).length, antes + 1);
+  recriarDemo();
+  const depois = await ok(chamar(D, 'GET', '/api/produtos', undefined, t));
+  assert.equal(depois.length, antes);
+  assert.ok(!depois.some((p) => p.nome === 'Produto do visitante'));
+});
+
+test('o token continua válido depois de recriar', async () => {
+  const t = (await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }))).token;
+  recriarDemo();
+  await ok(chamar(D, 'GET', '/api/auth/me', undefined, t));
+});
+
+test('recriarDemo recusa loja sem a marca', () => {
+  const id = Number(
+    central().prepare("INSERT INTO lojas (apelido, nome, status, criada_em) VALUES ('real1', 'Loja Real', 'ativa', ?)").run(new Date().toISOString()).lastInsertRowid
+  );
+  criarBancoLoja(id, { empresa: { empresa_nome: 'Loja Real LTDA' }, admin: { nome: 'Administrador', login: 'admin' } });
+  assert.throws(() => recriarLojaDemo(id), /demo_loja/);
+  const uso = usarLoja(id);
+  try {
+    assert.ok(uso.conn.prepare("SELECT 1 FROM usuarios WHERE login = 'admin'").get());
+  } finally {
+    uso.liberar();
+  }
+});
+
+test('proximaRecriacao', () => {
+  // São Paulo = UTC-3.
+  const ontem = '2026-11-30T12:00:00.000Z';
+  assert.equal(proximaRecriacao(new Date('2026-12-01T06:59:00Z'), ontem), false); // 03:59
+  assert.equal(proximaRecriacao(new Date('2026-12-01T07:00:00Z'), ontem), true); // 04:00
+  assert.equal(proximaRecriacao(new Date('2026-12-01T13:00:00Z'), '2026-12-01T07:01:00.000Z'), false); // 10:00, última hoje 04:01
+  assert.equal(proximaRecriacao(new Date('2026-12-01T13:00:00Z'), null), true);
+  // 04:30 em SP; a última foi às 23:00 de ontem em SP (já hoje em UTC): conta como ontem.
+  assert.equal(proximaRecriacao(new Date('2026-12-02T07:30:00Z'), '2026-12-02T02:00:00.000Z'), true);
+});

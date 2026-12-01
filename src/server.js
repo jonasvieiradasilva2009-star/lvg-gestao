@@ -12,6 +12,7 @@ import { rotasGestao } from './routes/gestao.js';
 import { rotasCompras } from './routes/compras.js';
 import { rotasFiscal } from './routes/fiscal.js';
 import { iniciarBackupAutomatico } from './backup.js';
+import { iniciarDemo } from './demo.js';
 import { rotasPainel } from './routes/painel.js';
 import { resolverHost } from './tenant.js';
 import { SAAS, DATA_DIR } from './modo.js';
@@ -139,6 +140,7 @@ if (ehPrincipal) {
     console.log('');
     if (SAAS) limparTmpPainel();
     iniciarBackupAutomatico();
+    if (SAAS) iniciarDemo();
   });
   srv.on('error', (e) => {
     if (e.code === 'EADDRINUSE') console.error(`\n  A porta ${PORT} já está em uso. Feche a outra janela do sistema ou use outra porta (PORT=3001).\n`);
