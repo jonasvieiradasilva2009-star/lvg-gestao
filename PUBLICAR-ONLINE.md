@@ -1,4 +1,4 @@
-# Publicar o PDV Web na internet com HTTPS (Cloudflare Tunnel)
+# Publicar o LVG Sistemas PDV na internet com HTTPS (Cloudflare Tunnel)
 
 O sistema e o banco de dados **continuam no computador da loja**. O Cloudflare Tunnel cria um endereço seguro (HTTPS), por exemplo `https://pdv.seudominio.com.br`, sem abrir nenhuma porta no roteador.
 
@@ -29,7 +29,7 @@ Assim ele fica ligado mesmo depois de uma queda de energia, sem precisar abrir a
 1. Feche a janela do `iniciar.bat`, se estiver aberta.
 2. Na pasta do sistema, abra `publicar` e dê dois cliques em **`ligar-com-o-windows.bat`**.
 3. Aceite o pedido de permissão de administrador.
-4. Deve aparecer "Pronto! O PDV Web está rodando...".
+4. Deve aparecer "Pronto! O LVG Sistemas PDV está rodando...".
 
 As mensagens do servidor ficam em `data\servidor.log`. Para desfazer, use `desligar-com-o-windows.bat`.
 
@@ -77,7 +77,7 @@ Na tela **Public Hostnames** do túnel (ou **Route traffic**):
 | Service → Type | `HTTP` |
 | Service → URL | `localhost:3000` |
 
-Salve. Em até um minuto, `https://pdv.seudominio.com.br` abre o PDV Web, já com HTTPS.
+Salve. Em até um minuto, `https://pdv.seudominio.com.br` abre o LVG Sistemas PDV, já com HTTPS.
 
 ---
 

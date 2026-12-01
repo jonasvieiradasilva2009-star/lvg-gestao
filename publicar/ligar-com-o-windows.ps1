@@ -1,25 +1,29 @@
-﻿# PDV Web: faz o sistema iniciar sozinho junto com o Windows (sem janela preta)
+﻿# LVG Sistemas PDV: faz o sistema iniciar sozinho junto com o Windows (sem janela preta)
 # e reiniciar se cair. Rode pelo "ligar-com-o-windows.bat" (pede permissão de administrador).
 # Para desfazer: "desligar-com-o-windows.bat".
 param([switch]$Remover)
 
 $ErrorActionPreference = 'Stop'
-$nomeTarefa = 'PDV Web'
+$nomeTarefa = 'LVG Sistemas PDV'
+$nomeAntigo = 'PDV Web'  # nome da tarefa antes da troca de marca
 $pasta = Split-Path -Parent $PSScriptRoot
 
 function Pausar { Write-Host ''; Read-Host 'Pressione Enter para fechar' | Out-Null }
 
 try {
   if ($Remover) {
-    if (Get-ScheduledTask -TaskName $nomeTarefa -ErrorAction SilentlyContinue) {
-      Stop-ScheduledTask -TaskName $nomeTarefa -ErrorAction SilentlyContinue
-      Unregister-ScheduledTask -TaskName $nomeTarefa -Confirm:$false
+    $existentes = @($nomeTarefa, $nomeAntigo) | Where-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue }
+    if ($existentes) {
+      foreach ($t in $existentes) {
+        Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $t -Confirm:$false
+      }
       Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
         Where-Object { $_.CommandLine -like '*src\server.js*' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-      Write-Host '  O PDV Web não inicia mais com o Windows e foi desligado.' -ForegroundColor Green
+      Write-Host '  O LVG Sistemas PDV não inicia mais com o Windows e foi desligado.' -ForegroundColor Green
     } else {
-      Write-Host '  O PDV Web não estava configurado para iniciar com o Windows.'
+      Write-Host '  O LVG Sistemas PDV não estava configurado para iniciar com o Windows.'
     }
     Pausar
     exit 0
@@ -28,7 +32,7 @@ try {
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
   if (-not $node) { throw 'O Node.js não está instalado. Instale a versão LTS em https://nodejs.org/pt e rode de novo.' }
   $versao = [int]((& $node -p 'process.versions.node.split(".")[0]'))
-  if ($versao -lt 22) { throw "O Node.js instalado é a versão $versao. O PDV Web precisa da 22 ou mais nova." }
+  if ($versao -lt 22) { throw "O Node.js instalado é a versão $versao. O LVG Sistemas PDV precisa da 22 ou mais nova." }
 
   if (-not (Test-Path (Join-Path $pasta 'node_modules\better-sqlite3'))) {
     Write-Host '  Instalando o sistema (primeira vez)...'
@@ -50,9 +54,14 @@ try {
   $gatilho = New-ScheduledTaskTrigger -AtStartup
   $opcoes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+  # Remove a tarefa com o nome antigo, se existir, para o sistema não iniciar duas vezes.
+  if (Get-ScheduledTask -TaskName $nomeAntigo -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $nomeAntigo -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $nomeAntigo -Confirm:$false
+  }
   $conta = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   Register-ScheduledTask -TaskName $nomeTarefa -Action $acao -Trigger $gatilho -Settings $opcoes -Principal $conta `
-    -Description 'Servidor do PDV Web (inicia com o Windows)' -Force | Out-Null
+    -Description 'Servidor do LVG Sistemas PDV (inicia com o Windows)' -Force | Out-Null
   Start-ScheduledTask -TaskName $nomeTarefa
 
   Write-Host '  Aguardando o sistema iniciar...'
@@ -66,7 +75,7 @@ try {
   }
   if ($ok) {
     Write-Host ''
-    Write-Host '  Pronto! O PDV Web está rodando e vai iniciar sozinho sempre que o computador ligar.' -ForegroundColor Green
+    Write-Host '  Pronto! O LVG Sistemas PDV está rodando e vai iniciar sozinho sempre que o computador ligar.' -ForegroundColor Green
     Write-Host '  Neste computador: http://localhost:3000'
     Write-Host '  Mensagens do servidor: data\servidor.log'
   } else {

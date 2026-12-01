@@ -1,4 +1,4 @@
-﻿# PDV Web: confere se o sistema está no ar, no computador e pelo endereço público.
+﻿# LVG Sistemas PDV: confere se o sistema está no ar, no computador e pelo endereço público.
 # Uso: clique com o botão direito > "Executar com o PowerShell", ou:
 #   powershell -ExecutionPolicy Bypass -File publicar\verificar.ps1 -Endereco pdv.seudominio.com.br
 param([string]$Endereco = '')
@@ -14,11 +14,11 @@ function Testar($rotulo, $url) {
 }
 
 Write-Host ''
-Write-Host '  PDV Web - verificação'
+Write-Host '  LVG Sistemas PDV - verificação'
 Write-Host '  ---------------------'
 Testar 'Neste computador' 'http://localhost:3000/api/saude'
 
-$tarefa = Get-ScheduledTask -TaskName 'PDV Web' -ErrorAction SilentlyContinue
+$tarefa = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -in 'LVG Sistemas PDV', 'PDV Web' } | Select-Object -First 1
 if ($tarefa) { Write-Host "  [OK]   Inicia com o Windows (tarefa: $($tarefa.State))" -ForegroundColor Green }
 else { Write-Host '  [--]   Não inicia com o Windows (rode publicar\ligar-com-o-windows.bat)' -ForegroundColor Yellow }
 

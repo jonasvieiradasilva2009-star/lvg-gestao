@@ -128,7 +128,7 @@ if (ehPrincipal) {
   const HOST = process.env.HOST || '0.0.0.0';
   const srv = app.listen(PORT, HOST, () => {
     console.log('');
-    console.log('  PDV Web rodando!');
+    console.log('  LVG Sistemas PDV rodando!');
     console.log(`  Neste computador:  http://localhost:${PORT}`);
     for (const lista of Object.values(os.networkInterfaces())) {
       for (const i of lista || []) {

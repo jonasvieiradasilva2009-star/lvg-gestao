@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# PDV Web: instalador/iniciador para macOS e Linux.
+# LVG Sistemas PDV: instalador/iniciador para macOS e Linux.
 cd "$(dirname "$0")" || exit 1
 
 if ! command -v node >/dev/null 2>&1; then
@@ -8,7 +8,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 MAJOR=$(node -p "process.versions.node.split('.')[0]")
 if [ "$MAJOR" -lt 22 ]; then
-  echo "[ERRO] Seu Node.js é a versão $MAJOR. O PDV Web precisa da 22 ou mais nova: https://nodejs.org/pt"
+  echo "[ERRO] Seu Node.js é a versão $MAJOR. O LVG Sistemas PDV precisa da 22 ou mais nova: https://nodejs.org/pt"
   exit 1
 fi
 

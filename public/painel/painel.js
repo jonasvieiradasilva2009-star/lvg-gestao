@@ -74,7 +74,7 @@ async function iniciar() {
 function telaLogin() {
   raiz.innerHTML = `
     <div class="login-wrap"><div class="card login">
-      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>PDV Web<small>Painel do dono</small></div></div>
+      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>LVG Sistemas PDV<small>Painel do dono</small></div></div>
       <form>
         <div class="field"><label for="em">E-mail</label><input id="em" name="email" type="email" autocomplete="username" required autofocus></div>
         <div class="field"><label for="sn">Senha</label><input id="sn" name="senha" type="password" autocomplete="current-password" required></div>

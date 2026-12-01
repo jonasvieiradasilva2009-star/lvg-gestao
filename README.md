@@ -1,4 +1,4 @@
-# PDV Web
+# LVG Sistemas PDV
 
 Ponto de venda com gestão comercial que roda no navegador (computador, tablet ou celular). Vários usuários podem usar ao mesmo tempo, e cada perfil tem o seu nível de acesso.
 

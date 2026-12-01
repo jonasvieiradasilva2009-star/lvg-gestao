@@ -52,7 +52,7 @@ function telaSuspensa() {
   estado.token = null;
   raiz.innerHTML = `
     <div class="login-wrap"><div class="card login">
-      <div class="brand"><div class="brand-logo">${icone('cadeado')}</div><div>PDV Web<small>Loja indisponível</small></div></div>
+      <div class="brand"><div class="brand-logo">${icone('cadeado')}</div><div>LVG Sistemas PDV<small>Loja indisponível</small></div></div>
       <p style="margin:0">Esta loja está suspensa. Fale com o suporte.</p>
     </div></div>`;
 }
@@ -86,7 +86,7 @@ function telaLogin() {
   limparPagina = null;
   raiz.innerHTML = `
     <div class="login-wrap"><div class="card login">
-      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>${esc(estado.loja?.fantasia || estado.loja?.nome || 'PDV Web')}<small>Ponto de venda e gestão comercial</small></div></div>
+      <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>${esc(estado.loja?.fantasia || estado.loja?.nome || 'LVG Sistemas PDV')}<small>Ponto de venda e gestão comercial</small></div></div>
       <form>
         <div class="field"><label for="lg">Login</label><input id="lg" name="login" autocomplete="username" required autofocus></div>
         <div class="field"><label for="sn">Senha</label><input id="sn" name="senha" type="password" autocomplete="current-password" required></div>
@@ -136,7 +136,7 @@ async function montarLayout() {
   raiz.innerHTML = `
     <div class="layout">
       <aside class="sidebar">
-        <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>PDV Web<small>${esc(estado.config.empresa_fantasia || '')}</small></div></div>
+        <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>LVG Sistemas PDV<small>${esc(estado.config.empresa_fantasia || '')}</small></div></div>
         <ul class="menu">${menu}</ul>
         <div class="sidebar-foot">${esc(u.nome)}<br><span style="opacity:.7">${perfis[u.perfil]}</span></div>
       </aside>
@@ -239,7 +239,7 @@ async function rotear() {
   raiz.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('ativo', a.dataset.rota === pag.rota));
   raiz.querySelector('.layout').classList.remove('menu-aberto');
   raiz.querySelector('[data-titulo]').textContent = pag.titulo;
-  document.title = `${pag.titulo} · PDV Web`;
+  document.title = `${pag.titulo} · LVG Sistemas PDV`;
   if (limparPagina) {
     try {
       limparPagina();

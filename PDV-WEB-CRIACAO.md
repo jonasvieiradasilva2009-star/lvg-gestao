@@ -1,6 +1,6 @@
-# PDV Web: documento de criação e retomada do projeto
+# LVG Sistemas PDV: documento de criação e retomada do projeto
 
-> **Para que serve este arquivo:** reúne tudo o que é preciso para entender, recriar ou continuar o desenvolvimento do sistema PDV Web.
+> **Para que serve este arquivo:** reúne tudo o que é preciso para entender, recriar ou continuar o desenvolvimento do sistema LVG Sistemas PDV.
 > Para retomar com o Claude, envie este arquivo junto com o `pdv-web.zip` (o código-fonte) e diga o que quer fazer a seguir.
 > O ambiente em nuvem da conversa original é temporário. **Guarde este `.md` e o `.zip` no seu computador.**
 
@@ -469,6 +469,6 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 
 Copie e cole na conversa, anexando este arquivo e o `pdv-web.zip`:
 
-> Estou retomando o projeto **PDV Web** (Node.js 22 + Express + SQLite + SPA em JS puro). Em anexo estão o documento `PDV-WEB-CRIACAO.md`, com a especificação completa, e o `pdv-web.zip`, com o código-fonte da versão 1.0. Extraia o zip, rode `npm install` e `npm test` para confirmar que está tudo funcionando, e então implemente: **[descreva aqui o que deseja, por exemplo: emissão de NFC-e, módulo de comandas, publicar online…]**. Mantenha o padrão do projeto: regras validadas no servidor, permissões por perfil, telas em `public/js/pages/` e testes em `test/api.test.js`.
+> Estou retomando o projeto **LVG Sistemas PDV** (Node.js 22 + Express + SQLite + SPA em JS puro). Em anexo estão o documento `PDV-WEB-CRIACAO.md`, com a especificação completa, e o `pdv-web.zip`, com o código-fonte da versão 1.0. Extraia o zip, rode `npm install` e `npm test` para confirmar que está tudo funcionando, e então implemente: **[descreva aqui o que deseja, por exemplo: emissão de NFC-e, módulo de comandas, publicar online…]**. Mantenha o padrão do projeto: regras validadas no servidor, permissões por perfil, telas em `public/js/pages/` e testes em `test/api.test.js`.
 
-Se o zip tiver sido perdido, use: *"Recrie o sistema PDV Web seguindo exatamente a especificação do arquivo PDV-WEB-CRIACAO.md em anexo."*
+Se o zip tiver sido perdido, use: *"Recrie o sistema LVG Sistemas PDV seguindo exatamente a especificação do arquivo PDV-WEB-CRIACAO.md em anexo."*

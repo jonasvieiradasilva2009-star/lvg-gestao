@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
-title PDV Web
+title LVG Sistemas PDV
 cd /d "%~dp0"
 
 echo.
 echo   ==========================================
-echo    PDV Web - iniciando
+echo    LVG Sistemas PDV - iniciando
 echo   ==========================================
 echo.
 
@@ -22,7 +22,7 @@ if errorlevel 1 (
 
 for /f "tokens=1 delims=." %%v in ('node -p "process.versions.node"') do set NODE_MAJOR=%%v
 if %NODE_MAJOR% LSS 22 (
-  echo   [ERRO] Seu Node.js e a versao %NODE_MAJOR%. O PDV Web precisa da 22 ou mais nova.
+  echo   [ERRO] Seu Node.js e a versao %NODE_MAJOR%. O LVG Sistemas PDV precisa da 22 ou mais nova.
   echo   Atualize em https://nodejs.org/pt e rode este arquivo de novo.
   echo.
   start "" "https://nodejs.org/pt"
