@@ -268,3 +268,60 @@ test('buscar sem NFC-e configurada devolve 400', async () => {
   await ok(chamar('PUT', '/config', { nfce_habilitada: false }, admin));
   await erro(chamar('POST', '/fiscal/xml/buscar', { ini: INI, fim: FIM }, admin), 400);
 });
+
+// Insere uma tentativa de NFC-e direto no banco; devolve o id.
+let seq = 0;
+function tentativa(vendaId, status, extra = {}) {
+  const r = db
+    .prepare(`INSERT INTO nfce (venda_id, ref, ambiente, status, numero, serie, chave, criada_em) VALUES (?,?,?,?,?,?,?,?)`)
+    .run(vendaId, `teste-extra-${++seq}`, 'producao', status, extra.numero ?? null, '1', extra.chave ?? null, extra.criada_em ?? `${dia(0)} 10:00:0${seq % 10}`);
+  return Number(r.lastInsertRowid);
+}
+function limpar(vendaId) {
+  db.prepare("DELETE FROM xml_fiscal WHERE tipo LIKE 'nfce%' AND ref_id IN (SELECT id FROM nfce WHERE venda_id = ?)").run(vendaId);
+  db.prepare('DELETE FROM nfce WHERE venda_id = ?').run(vendaId);
+}
+
+test('tentativa superada não aparece como pendente nem como venda sem nota', async () => {
+  const v = await vendaNova();
+  try {
+    tentativa(v.id, 'sem_resposta');
+    tentativa(v.id, 'erro_autorizacao');
+    const ok1 = tentativa(v.id, 'autorizado', { numero: '900', chave: '9'.repeat(44) });
+    const rel = (await ok(chamar('GET', '/fiscal/notas' + PERIODO, undefined, admin))).body;
+    const linhas = rel.vendas.filter((x) => x.venda_id === v.id);
+    assert.equal(linhas.length, 1);
+    assert.equal(linhas[0].situacao, 'Autorizada');
+    assert.equal(linhas[0].nfce_id, ok1);
+    assert.ok(!rel.sem_nota.some((x) => x.venda_id === v.id));
+  } finally {
+    limpar(v.id);
+  }
+});
+
+test('nota denegada entra no relatório e no zip', async () => {
+  const v = await vendaNova();
+  const chave = '8'.repeat(44);
+  try {
+    const id = tentativa(v.id, 'denegado', { numero: '901', chave });
+    db.prepare("INSERT INTO xml_fiscal (tipo, ref_id, chave, xml, criado_em) VALUES ('nfce', ?, ?, '<nfeProc>denegada</nfeProc>', ?)").run(id, chave, agoraTexto());
+    const rel = (await ok(chamar('GET', '/fiscal/notas' + PERIODO, undefined, admin))).body;
+    const linha = rel.vendas.find((x) => x.venda_id === v.id);
+    assert.equal(linha.situacao, 'Denegada');
+    assert.equal(linha.tem_xml, true);
+    assert.deepEqual([rel.resumo.denegadas.qtd, rel.resumo.denegadas.valor], [1, 2.79]);
+    const r = await ok(chamar('GET', '/fiscal/exportar.zip' + PERIODO, undefined, admin));
+    const z = unzipSync(new Uint8Array(r.buf));
+    assert.match(strFromU8(z[`nfce/denegadas/${chave}-nfce.xml`]), /denegada/);
+  } finally {
+    limpar(v.id);
+  }
+});
+const agoraTexto = () => `${dia(0)} 12:00:00`;
+
+test('limite de 366 dias', async () => {
+  const ate = (n) => new Date(Date.UTC(2026, 0, 1) + (n - 1) * 86400000).toISOString().slice(0, 10);
+  // 2026-01-01 + 365 dias = 2027-01-01: 366 dias contando os dois extremos.
+  await ok(chamar('GET', `/fiscal/notas?ini=2026-01-01&fim=${ate(366)}`, undefined, admin));
+  await erro(chamar('GET', `/fiscal/notas?ini=2026-01-01&fim=${ate(367)}`, undefined, admin), 400, /1 ano/);
+});
