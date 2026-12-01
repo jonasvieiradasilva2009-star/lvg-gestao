@@ -121,7 +121,8 @@ O repositório é **privado**, então o servidor precisa de uma **chave de acess
 2. Vá em **Networks → Tunnels** → **Create a tunnel** → **Cloudflared**. Dê o nome `pdv-vps`.
 3. Em **Choose your environment**, escolha **Docker**. Aparece um comando parecido com `docker run cloudflare/cloudflared ... --token eyJhIjoi...`.
 4. **Copie só o token**, o código longo depois de `--token`. Guarde por enquanto. **Não rode esse comando**: o túnel vai subir pelo `docker-compose.yml`.
-5. Vá para a aba **Published application routes** (ou **Public Hostnames**) e crie **três** entradas, todas com o serviço `HTTP` e a URL `pdv:3000` (`pdv` é o nome do serviço do sistema na rede do Docker):
+5. **Se o domínio já existia** (o Cloudflare importou registros dele no passo 5), vá antes em **DNS → Records** e apague os registros `A`, `AAAA` ou `CNAME` de `@` (o domínio raiz), `www` e `*`. Se eles ficarem, o Cloudflare recusa as entradas abaixo com o erro "record already exists" (registro já existe). Não mexa nos registros de e-mail (`MX`, `TXT`).
+6. Vá para a aba **Published application routes** (ou **Public Hostnames**) e crie **três** entradas, todas com o serviço `HTTP` e a URL `pdv:3000` (`pdv` é o nome do serviço do sistema na rede do Docker). No campo **URL**, digite só `pdv:3000`, sem `http://` (o tipo `HTTP` já é escolhido ao lado):
 
    | Subdomain | Domain | Service |
    |---|---|---|
@@ -129,13 +130,13 @@ O repositório é **privado**, então o servidor precisa de uma **chave de acess
    | (vazio) | `seudominio.com.br` | `http://pdv:3000` |
    | `www` | `seudominio.com.br` | `http://pdv:3000` |
 
-6. **O curinga precisa de um registro DNS.** Se o Cloudflare não criar sozinho o registro do `*`, vá em **DNS → Records → Add record**:
+7. **O curinga precisa de um registro DNS.** Se o Cloudflare não criar sozinho o registro do `*`, vá em **DNS → Records → Add record**:
    - Type: `CNAME`
    - Name: `*`
    - Target: `ID-DO-TUNEL.cfargotunnel.com` (o ID aparece na página do túnel)
    - Proxy status: **Proxied** (nuvem laranja)
 
-   Esse único registro cobre `demo.`, `painel.` e as lojas de todos os clientes. Os registros de `seudominio.com.br` e `www` são criados pelas entradas do item 5.
+   Esse único registro cobre `demo.`, `painel.` e as lojas de todos os clientes. Os registros de `seudominio.com.br` e `www` são criados pelas entradas do item 6.
 
 > O certificado HTTPS gratuito (Universal SSL) cobre `seudominio.com.br` e `*.seudominio.com.br`, mas **só um nível**: `demo.seudominio.com.br` funciona, `a.demo.seudominio.com.br` não.
 
@@ -157,6 +158,7 @@ Preencha:
 | `SAAS_DOMINIO` | `seudominio.com.br` |
 | `DEMO_APELIDO` | `demo` (a demo fica em `demo.seudominio.com.br`) |
 | `DEMO_WHATSAPP` | seu WhatsApp, só dígitos, com 55 e DDD. Ex.: `5511999999999` |
+| `TZ` | o fuso horário das vendas e relatórios. Deixe `America/Sao_Paulo` (horário de Brasília); em outros estados use, por exemplo, `America/Manaus` ou `America/Porto_Velho`. Sem ele o servidor gravaria tudo em UTC (3 horas adiantado). |
 | `TUNNEL_TOKEN` | o token copiado no passo 6 |
 
 Salve (`Ctrl+O`, Enter, `Ctrl+X`). O `.env` fica só no servidor e já está no `.gitignore`.
@@ -169,6 +171,12 @@ docker compose ps
 ```
 
 Na primeira vez demora alguns minutos. Quando o `pdv` aparecer como **healthy**, abra `https://seudominio.com.br`: ele leva para `https://demo.seudominio.com.br`, a loja de demonstração (usuários `demo`/`demo` e `caixa`/`caixa`). Os dados dela voltam ao início todo dia às 4h (horário de Brasília).
+
+Confira se o horário do sistema está certo (deve mostrar a hora local e `GMT-0300` para São Paulo):
+
+```bash
+docker compose exec pdv node -e "console.log(new Date().toString())"
+```
 
 Para ver o que o sistema está dizendo: `docker compose logs -f pdv` (saia com `Ctrl+C`).
 
@@ -209,7 +217,7 @@ Quando sair uma versão nova, no servidor, dentro da pasta `lvg-gestao`:
 bash publicar/atualizar-vps.sh
 ```
 
-O script baixa o código (`git pull`), reconstrói e sobe os contêineres, espera o sistema ficar saudável (até 60 segundos) e mostra a versão. Se algo falhar, ele para com uma mensagem de erro e as últimas linhas do log. Os dados ficam no volume `dados` e **não se perdem** na atualização.
+O script baixa o código (`git pull`), reconstrói e sobe os contêineres, espera o sistema ficar saudável (até 90 segundos) e mostra a versão. Se algo falhar, ele para com uma mensagem de erro e as últimas linhas do log. Os dados ficam no volume `dados` e **não se perdem** na atualização.
 
 ---
 
@@ -223,6 +231,7 @@ O sistema faz uma cópia por dia de cada loja e do banco central, mas **elas fic
 
 1. Instale e configure o `rclone`. No assistente, escolha `drive` e dê o nome `gdrive`:
    ```bash
+   sudo apt install -y unzip
    sudo -v ; curl https://rclone.org/install.sh | sudo bash
    rclone config
    ```
@@ -231,6 +240,7 @@ O sistema faz uma cópia por dia de cada loja e do banco central, mas **elas fic
    ```bash
    #!/usr/bin/env bash
    set -euo pipefail
+   umask 077  # o arquivo de backup tem os dados das lojas: só o seu usuário lê
    cd ~/lvg-gestao
    arquivo="/tmp/pdv-dados-$(date +%F).tar.gz"
    docker compose exec -T pdv tar czf - -C /app/data . > "$arquivo"
@@ -248,7 +258,13 @@ O sistema faz uma cópia por dia de cada loja e do banco central, mas **elas fic
    0 5 * * * /home/SEU-USUARIO/backup-pdv.sh >> /home/SEU-USUARIO/backup-pdv.log 2>&1
    ```
 
-O arquivo tem as cópias diárias já prontas dentro dele (`lojas/<id>/backups/` e `backups-central/`). Para restaurar, veja "Restaurar um backup (SaaS)" no `README.md`.
+O arquivo tem as cópias diárias já prontas dentro dele (`lojas/<id>/backups/` e `backups-central/`). Para restaurar, use **sempre essas cópias diárias** da pasta `backups/`, nunca o `pdv.db` que também vem no arquivo: ele foi copiado com o sistema em funcionamento e pode estar incompleto. Veja "Restaurar um backup (SaaS)" no `README.md`.
+
+---
+
+## Proteção extra para a demo (opcional)
+
+A demo é aberta ao público. O sistema já limita o tamanho dela (acima de 50 MB ela recusa qualquer gravação, inclusive novos logins, até a recriação das 4h) e não guarda backup dela. Se quiser ir além, crie no Cloudflare uma regra gratuita de limite de requisições (**Security → WAF → Rate limiting rules**) para `demo.seudominio.com.br`, por exemplo bloqueando por 10 segundos quem passar de 100 requisições em 10 segundos.
 
 ---
 
@@ -269,9 +285,12 @@ O arquivo tem as cópias diárias já prontas dentro dele (`lojas/<id>/backups/`
 | `ssh SEU-USUARIO@IP` dá `Permission denied (publickey)` | O provedor desligou o login por senha e a chave SSH não foi copiada para o novo usuário. Entre como `root` (`ssh root@IP`) e rode `rsync --archive --chown=SEU-USUARIO:SEU-USUARIO ~/.ssh /home/SEU-USUARIO`. Depois tente de novo. |
 | `git clone` dá `Permission denied (publickey)` | A deploy key não foi cadastrada, ou foi colada errada. Confira no GitHub (Settings → Deploy keys) e teste com `ssh -T git@github.com`. |
 | O site mostra erro 1033 ou 502 do Cloudflare | O túnel não está de pé ou o sistema caiu. Veja `docker compose ps` e `docker compose logs --tail 50 cloudflared pdv`. |
-| `demo.seudominio.com.br` não abre ("não foi possível encontrar") | Falta o registro DNS `*` apontando para o túnel (passo 6, item 6), ou o domínio ainda não está **Ativo** no Cloudflare. |
+| `demo.seudominio.com.br` não abre ("não foi possível encontrar") | Falta o registro DNS `*` apontando para o túnel (passo 6, item 7), ou o domínio ainda não está **Ativo** no Cloudflare. |
 | Erro de certificado em `algo.demo.seudominio.com.br` | O certificado gratuito cobre só um nível. Use apenas `apelido.seudominio.com.br`. |
-| `seudominio.com.br` ou `www` dá 404 | Falta a entrada do túnel para esse endereço (passo 6, item 5), ou o `DEMO_APELIDO` não está no `.env`. |
+| `seudominio.com.br` ou `www` dá 404 ou abre o site antigo | Falta a entrada do túnel para esse endereço (passo 6, item 6), ou ainda existe um registro DNS antigo (`A`/`CNAME`) de `@` ou `www` no Cloudflare: apague-o (passo 6, item 5) e crie a entrada de novo. |
+| Ao criar a entrada do túnel aparece "record already exists" | Há um registro DNS antigo com o mesmo nome. Apague-o em **DNS → Records** (passo 6, item 5) e tente de novo. |
+| O `pdv` não sobe e o log diz "DEMO_APELIDO inválido" | O apelido da demo precisa ter de 3 a 30 letras minúsculas, números ou hífen e não pode ser reservado (`www`, `painel`, `api`, `admin`, `app`, `static`, `mail`). Corrija no `.env` e rode `docker compose up -d`. |
+| As vendas aparecem com 3 horas de diferença | Falta o `TZ` no `.env` (ou o valor está errado). Confira com o comando do passo 7 e rode `docker compose up -d`. |
 | O `pdv` fica `unhealthy` | Veja `docker compose logs --tail 50 pdv`. Confira se `SAAS_DOMINIO` e `DEMO_APELIDO` no `.env` estão corretos. |
 | Esqueci a senha do painel | Crie outro operador com o comando do passo 8, usando outro e-mail. |
 | Mudei o `.env` e nada mudou | Rode `docker compose up -d` de novo: ele recria os contêineres com os valores novos. |
