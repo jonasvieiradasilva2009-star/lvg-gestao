@@ -12,6 +12,7 @@ const PAGINAS = [
   { rota: 'fornecedores', titulo: 'Fornecedores', icone: 'fornecedores', perm: 'fornecedores', grupo: 'Cadastros', modulo: 'pessoas' },
   { rota: 'financeiro', titulo: 'Financeiro', icone: 'financeiro', perm: 'financeiro', grupo: 'Gestão' },
   { rota: 'relatorios', titulo: 'Relatórios', icone: 'relatorios', perm: 'relatorios', grupo: 'Gestão' },
+  { rota: 'fiscal', titulo: 'Fiscal (contador)', icone: 'relatorios', perm: 'relatorios', grupo: 'Gestão' },
   { rota: 'usuarios', titulo: 'Usuários', icone: 'usuarios', perm: 'usuarios', grupo: 'Sistema' },
   { rota: 'config', titulo: 'Configurações', icone: 'config', perm: 'config', grupo: 'Sistema' },
 ];

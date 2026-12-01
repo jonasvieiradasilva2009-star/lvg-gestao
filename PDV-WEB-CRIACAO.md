@@ -5,6 +5,7 @@
 > O ambiente em nuvem da conversa original é temporário. **Guarde este `.md` e o `.zip` no seu computador.**
 
 **Data de criação:** 27/11/2026
+**Novidades da 2.1:** tela **Fiscal (contador)** (menu Gestão, permissão `relatorios`): notas do período (NFC-e de produção por situação, vendas sem nota e NF-e de compra), planilha CSV e pacote .zip com os XMLs para o contador; o sistema passa a guardar o XML das notas na tabela `xml_fiscal` e tem o botão "Buscar na Focus" para baixar os que faltam. Ver seção 4.9.1.
 **Situação:** versão 2.0 pronta e testada (30/11/2026): a base do **modo SaaS (várias lojas)** passou nos 51 testes de integração. A 1.4 (modo local, uma loja) segue como o padrão e não mudou. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
 **Novidades da 2.0:** modo SaaS opcional (`MODO=saas`): uma loja por subdomínio (`apelido.seudominio.com.br`), cada uma com banco, usuários e backups próprios; banco central (`central.db`) com lojas, operadores e registro de ações; painel do dono em `painel.seudominio.com.br` (criar, suspender e reativar lojas, nova senha do administrador, baixar backup); loja suspensa ou inexistente não abre; limite de bancos abertos ao mesmo tempo (`LOJAS_ABERTAS`); script `npm run painel:operador` para criar o primeiro operador.
 **Novidades da 1.1:** backup automático diário e importação de produtos por planilha (Excel ou CSV).
@@ -61,7 +62,8 @@ pdv-web/
 │   ├── lojas.js           Pasta e banco de cada loja, cache de bancos abertos (LOJAS_ABERTAS), criação, senha temporária
 │   ├── tenant.js          Descobre a loja pelo host (apelido.dominio ou painel.dominio) e liga o banco da requisição
 │   ├── fiscal.js          NFC-e: montagem da nota, emissão, consulta, cancelamento e DANFE (Focus NFe)
-│   ├── routes/fiscal.js   Rotas da NFC-e por venda
+│   ├── relatorio-fiscal.js  Relatório fiscal do contador: classificação das notas, CSV e pacote zip
+│   ├── routes/fiscal.js   Rotas da NFC-e por venda e do relatório fiscal (/fiscal/...)
 │   └── routes/compras.js  Entrada por XML da NF-e (análise e importação)
 │   └── routes/
 │       ├── cadastros.js   Login, usuários, configurações, backup, categorias, produtos, clientes, fornecedores
@@ -80,11 +82,12 @@ pdv-web/
 │       ├── nfe.js         Leitura do XML da NF-e no navegador e custo real de cada item
 │       ├── nfce-ui.js     Emitir, consultar, cancelar e imprimir a NFC-e
 │       └── pages/         dashboard, pdv, caixa, vendas, produtos, estoque, pessoas (clientes+fornecedores),
-│                          financeiro, relatorios, usuarios, config, importar (planilha), entrada-xml (assistente da NF-e)
+│                          financeiro, relatorios, fiscal (contador), usuarios, config, importar (planilha), entrada-xml (assistente da NF-e)
 ├── scripts/
 │   └── painel-operador.js Cria um operador do painel (senha temporária mostrada uma vez)
 ├── test/api.test.js       Testes de integração da API
 ├── test/nfce.test.js      Testes da NFC-e com uma Focus NFe simulada
+├── test/xml-fiscal.test.js, test/relatorio-fiscal.test.js   Guarda dos XMLs e relatório fiscal do contador
 ├── test/db.test.js        Testes do esquema e do banco por loja
 ├── test/saas.test.js      Testes do modo SaaS: isolamento por subdomínio, loja suspensa, token de outra loja
 ├── test/painel.test.js    Testes da API do painel do dono
@@ -202,6 +205,12 @@ pdv-web/
    - Saídas = pagamentos.
    - Mostra também o saldo acumulado.
 
+### 4.9.1 Fiscal (contador), versão 2.1
+- **Tela** `public/js/pages/fiscal.js` (rota `#/fiscal`, menu Gestão, permissão `relatorios`). Período padrão = mês anterior completo. Cartões: Autorizadas, Canceladas, Pendentes, Vendas sem nota, Notas de compra (e Denegadas só se houver). Abas: Vendas (NFC-e, com filtro por situação), Vendas sem nota e Notas de compra. Botões: Exportar planilha (CSV) e Baixar pacote do contador (.zip).
+- **Regras:** só NFC-e de produção; Autorizada/Cancelada/Denegada = toda tentativa com esse status; Pendente = só a última tentativa da venda; vendas sem nota = concluídas sem NFC-e autorizada e sem tentativa pendente. Período `AAAA-MM-DD` inclusivo, máximo de 366 dias.
+- **XMLs:** guardados em `xml_fiscal` na emissão, consulta e cancelamento da NFC-e (tempo limite de 8 s, falha só vai para o log) e na importação da NF-e de compra (até 1 MB, precisa conter `Id="NFe<chave>"`). Quando faltam, o aviso amarelo mostra **Buscar na Focus** (só com a NFC-e ligada): até 25 notas por chamada, 4 downloads simultâneos, nota que falhou é pulada por 10 minutos (`nfce.xml_falhou_em`); a tela repete a chamada enquanto houver progresso. Notas de compra importadas antes da 2.1 ficam sem XML.
+- **CSV:** separador `;`, vírgula decimal, BOM UTF-8, `\r\n`. **Zip** (`fflate`): `notas-<ini>-a-<fim>.csv`, `nfce/autorizadas|canceladas|denegadas/<chave>-nfce.xml`, `nfce/canceladas/<chave>-cancelamento.xml`, `nfe-compras/<chave>-nfe.xml` e `LEIA-ME.txt`. Código em `src/relatorio-fiscal.js`.
+
 ### 4.10 Usuários e configurações
 - Cadastro de usuários com perfil, ativação e troca de senha.
 - Um usuário não pode excluir a si mesmo nem remover o próprio acesso de administrador.
@@ -262,6 +271,7 @@ O próprio usuário não pode se liberar, e usuários, configurações e backup 
 | `notas_entrada` | id, chave (única), numero, serie, emissao, fornecedor_id, valor_total, usuario_id, data |
 | `liberacoes` | id, usuario_id, supervisor_id, permissao, data |
 | `nfce` | id, venda_id, ref (única), ambiente, status, status_sefaz, mensagem, numero, serie, chave, qrcode_url, url_consulta, caminho_danfe, caminho_xml, contingencia, cpf_cnpj_destinatario, usuario_id, criada_em, atualizada_em, cancelada_em, justificativa_cancelamento |
+| `xml_fiscal` | id, tipo (`nfce`/`nfce_cancelamento`/`nfe_entrada`), ref_id (id da `nfce` ou da `notas_entrada`), chave, xml, criado_em; único por (tipo, ref_id). A tabela `nfce` ganhou `xml_falhou_em` (última falha ao baixar o XML) |
 | `contas` | id, tipo (PAGAR/RECEBER), descricao, categoria, valor, vencimento, data_pagamento, valor_pago, forma_pagamento, status (ABERTA/PAGA/CANCELADA), cliente_id, fornecedor_id, venda_id, observacao |
 
 Configurações padrão: `empresa_nome`, `empresa_fantasia`, `empresa_cnpj`, `empresa_endereco`, `empresa_telefone`, `cupom_rodape`, `permitir_estoque_negativo` = `0`, `desconto_max_caixa` = `10`, `backup_auto` = `1`, `backup_pasta` = vazio (usa `data/backups`), `backup_manter` = `30`. Situação do backup: `backup_ultimo` e `backup_erro`.
@@ -331,6 +341,10 @@ Usuário inicial: **admin / admin123**.
 | `GET /relatorios/vendas?ini&fim&agrupar=dia\|mes` | relatorios | |
 | `GET /relatorios/produtos` · `/categorias` · `/pagamentos` · `/operadores` · `/estoque` | relatorios | |
 | `GET /relatorios/fluxo` | financeiro | |
+| `GET /fiscal/notas?ini&fim` | relatorios | `{ini, fim, resumo, vendas, sem_nota, entradas, xml_faltando}` (400 "Período inválido" / "Período máximo de 1 ano") |
+| `GET /fiscal/notas.csv?ini&fim` | relatorios | Planilha do período (download) |
+| `GET /fiscal/exportar.zip?ini&fim` | relatorios | Pacote do contador: planilha, XMLs e LEIA-ME (download) |
+| `POST /fiscal/xml/buscar` | relatorios | `{ini, fim}` → `{baixados, falhas, restantes}`; baixa da Focus os XMLs que faltam (400 se a NFC-e não está configurada) |
 
 **API do painel do dono (somente SaaS, host `painel.<domínio>`, prefixo `/api/painel`, token com `aud: 'painel'`):**
 
@@ -426,7 +440,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 ---
 
 ## 11. Testes realizados
-- `npm test`: **51 de 51 passando**. Os testes novos da 2.0 estão em `test/db.test.js` (banco por loja), `test/saas.test.js` (isolamento por subdomínio, loja suspensa, token de outra loja, backup do provedor) e `test/painel.test.js` (login e troca de senha do operador, criar/suspender/reativar loja, nova senha do admin, backup). Os testes de `api.test.js` e `nfce.test.js` cobrem:
+- `npm test`: **76 de 76 passando** (a 2.1 acrescentou `test/xml-fiscal.test.js` e `test/relatorio-fiscal.test.js`). Os testes novos da 2.0 estão em `test/db.test.js` (banco por loja), `test/saas.test.js` (isolamento por subdomínio, loja suspensa, token de outra loja, backup do provedor) e `test/painel.test.js` (login e troca de senha do operador, criar/suspender/reativar loja, nova senha do admin, backup). Os testes de `api.test.js` e `nfce.test.js` cobrem:
   - Login e rotas protegidas, troca obrigatória da senha padrão, rota de saúde, CSP e HSTS atrás de proxy HTTPS.
   - Venda com troco, sangria, suprimento, cancelamento e fechamento com diferença.
   - Limite e parcelas do crediário, e bloqueio de cancelamento com parcela recebida.

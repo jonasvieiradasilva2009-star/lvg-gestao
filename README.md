@@ -95,6 +95,28 @@ O operador de caixa acessa só o **PDV** e o **Caixa**. Os outros módulos apare
 - **Acesso fixo:** em **Usuários**, edite o operador e marque os **acessos extras** que ele pode usar (ex.: Vendas, Clientes, Estoque).
 - **Liberação na hora:** quando o operador tenta abrir um módulo bloqueado ou fazer algo sem permissão (cancelar venda, salvar produto, desconto acima do limite), o sistema pede o **login e a senha de um gerente**. A liberação vale para aquela tela e para uma única gravação, e fica registrada em **Usuários → Liberações recentes**.
 
+## Relatório fiscal para o contador
+
+Em **Fiscal (contador)** (menu Gestão, para quem tem acesso a Relatórios), escolha o período (ao abrir, já vem o mês anterior completo) e clique em **Gerar**. Só entram notas de **produção**; as de teste (homologação) ficam de fora.
+
+O que cada situação quer dizer:
+
+- **Autorizada:** a nota foi aceita pela SEFAZ.
+- **Cancelada:** a nota foi cancelada depois de autorizada.
+- **Denegada:** a SEFAZ recusou a nota por um problema cadastral e ela não vale.
+- **Pendente:** a última tentativa de emitir a nota ainda não terminou, deu erro ou ficou sem resposta. Confira em Vendas.
+- **Vendas sem nota:** vendas concluídas no período sem nenhuma NFC-e autorizada (e sem tentativa pendente).
+- **Notas de compra:** as NF-e de fornecedor que você importou em Estoque, pela data de emissão.
+
+Dois botões geram os arquivos:
+
+- **Exportar planilha (CSV):** uma linha por nota, venda sem nota e nota de compra, para abrir no Excel.
+- **Baixar pacote do contador (.zip):** a planilha, um `LEIA-ME.txt` com o resumo do período e os XMLs organizados em pastas (`nfce/autorizadas`, `nfce/canceladas`, `nfce/denegadas` e `nfe-compras`).
+
+O sistema guarda o XML de cada nota quando ela é emitida. Se aparecer o aviso amarelo "XMLs ainda não estão guardados", clique em **Buscar na Focus**: o sistema baixa os que faltam (aparece "Baixados X…" e a tela recarrega no fim). Se alguns não puderem ser baixados naquele momento, tente de novo mais tarde. O botão só aparece com a NFC-e ligada em Configurações.
+
+Notas de compra importadas **antes** desta versão não têm o XML guardado e aparecem com "—". Elas continuam na planilha, mas o XML delas não vai no pacote (uma nota já importada não pode ser importada de novo); peça os arquivos ao fornecedor se o contador precisar. As notas importadas daqui em diante guardam o XML. O período máximo é de 1 ano.
+
 ## Entrada de mercadoria pelo XML da nota (NF-e)
 
 Em **Estoque → Entrada por XML** (ou **Produtos → Importar XML**), escolha o arquivo `.xml` que o fornecedor enviou. O sistema mostra **um produto por vez**:
