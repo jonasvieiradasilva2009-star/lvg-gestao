@@ -42,7 +42,10 @@ Já dentro do servidor, crie um usuário que não seja `root` e dê a ele o dire
 ```bash
 adduser SEU-USUARIO
 usermod -aG sudo SEU-USUARIO
+rsync --archive --chown=SEU-USUARIO:SEU-USUARIO ~/.ssh /home/SEU-USUARIO
 ```
+
+O `rsync` copia a chave SSH do `root` para o novo usuário, para você conseguir entrar com ele se tiver cadastrado uma chave no provedor (muitos provedores desligam o login por senha nesse caso). Se você entrou no `root` só com senha, não existe a pasta `~/.ssh`: o comando apenas avisa isso e o login por senha do novo usuário funciona normalmente.
 
 Escolha uma senha forte. Saia (`exit`) e entre de novo com o novo usuário:
 
@@ -263,6 +266,7 @@ O arquivo tem as cópias diárias já prontas dentro dele (`lojas/<id>/backups/`
 |---|---|
 | `docker compose up` reclama de "defina SAAS_DOMINIO" (ou `TUNNEL_TOKEN`) | O arquivo `.env` não existe ou está incompleto. Rode `cp .env.exemplo .env` na pasta `lvg-gestao` e preencha. |
 | `permission denied` ao usar o `docker` | Você não saiu e entrou de novo depois do `usermod -aG docker`. Saia do SSH e entre outra vez. |
+| `ssh SEU-USUARIO@IP` dá `Permission denied (publickey)` | O provedor desligou o login por senha e a chave SSH não foi copiada para o novo usuário. Entre como `root` (`ssh root@IP`) e rode `rsync --archive --chown=SEU-USUARIO:SEU-USUARIO ~/.ssh /home/SEU-USUARIO`. Depois tente de novo. |
 | `git clone` dá `Permission denied (publickey)` | A deploy key não foi cadastrada, ou foi colada errada. Confira no GitHub (Settings → Deploy keys) e teste com `ssh -T git@github.com`. |
 | O site mostra erro 1033 ou 502 do Cloudflare | O túnel não está de pé ou o sistema caiu. Veja `docker compose ps` e `docker compose logs --tail 50 cloudflared pdv`. |
 | `demo.seudominio.com.br` não abre ("não foi possível encontrar") | Falta o registro DNS `*` apontando para o túnel (passo 6, item 6), ou o domínio ainda não está **Ativo** no Cloudflare. |
