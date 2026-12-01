@@ -6,7 +6,29 @@ Ponto de venda com gestão comercial que roda no navegador (computador, tablet o
 
 A especificação completa está em [PDV-WEB-CRIACAO.md](PDV-WEB-CRIACAO.md).
 
-## Instalação no Windows
+## Instalação no Windows (instalador .exe)
+
+1. Dê dois cliques em **`LVG-Sistemas-PDV-Instalador-<versão>.exe`**. O Node.js já vem dentro do instalador, e não é preciso ter internet.
+   - Se aparecer "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**. O aviso aparece porque o instalador não tem assinatura digital.
+2. Escolha se quer o atalho na área de trabalho e se o sistema deve **iniciar junto com o Windows**. Marque essa opção no computador principal da loja.
+3. Abra pelo atalho **LVG Sistemas PDV**. Ele liga o sistema sem janela e abre o navegador em `http://localhost:3000`. Entre com **admin / admin123**.
+   - No aviso do Firewall, clique em **Permitir acesso** para usar em outros aparelhos da rede.
+
+Onde ficam as coisas:
+- **Programa:** `C:\Program Files\LVG Sistemas PDV`.
+- **Dados, backups e o registro `servidor.log`:** `C:\ProgramData\LVG Sistemas PDV`. Essa pasta continua lá ao atualizar ou desinstalar.
+- **Atalhos no menu Iniciar:** "Parar o LVG Sistemas PDV" e "Pasta de dados e backups".
+
+Para atualizar, rode o instalador da versão nova por cima. Ele para o sistema, troca os arquivos e mantém os dados.
+
+**Gerar o instalador** (para quem desenvolve):
+1. Instale o Inno Setup 6: `winget install JRSoftware.InnoSetup`.
+2. Rode `npm install`.
+3. Rode `powershell -ExecutionPolicy Bypass -File instalador\gerar-instalador.ps1`.
+
+O `.exe` sai em `instalador\saida\`.
+
+## Instalação no Windows (sem instalador)
 
 1. Instale o **Node.js LTS (22 ou mais novo)**: https://nodejs.org/pt
 2. Extraia a pasta do sistema. Use "Extrair tudo"; não rode de dentro do zip.
