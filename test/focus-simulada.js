@@ -5,11 +5,11 @@ export const TOKEN = 'tok-homolog';
 
 export async function iniciarFocus() {
   const notas = new Map();
-  const simul = { cair: false, ultimo: null, numero: 100, xmlFalha: false };
+  const simul = { cair: false, ultimo: null, numero: 100, xmlFalha: false, xmlHtml: false, atrasoXmlMs: 0 };
   const servidor = http.createServer((req, res) => {
     let corpo = '';
     req.on('data', (c) => (corpo += c));
-    req.on('end', () => {
+    req.on('end', async () => {
       const url = new URL(req.url, 'http://x');
       const json = (status, d) => {
         res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -20,13 +20,19 @@ export async function iniciarFocus() {
         return res.end('<html><head><title>DANFE</title></head><body>DANFE NFC-e <img src="/img/qr.png"></body></html>');
       }
       if (url.pathname.startsWith('/arquivos/')) {
+        if (simul.atrasoXmlMs) await new Promise((r) => setTimeout(r, simul.atrasoXmlMs));
+        if (simul.xmlHtml) {
+          res.writeHead(200, { 'Content-Type': 'text/html' });
+          return res.end('<html>erro</html>');
+        }
         if (simul.xmlFalha) {
           res.writeHead(500);
           return res.end('erro');
         }
         const x = url.pathname.slice('/arquivos/'.length).replace(/\.xml$/, '');
+        const chave = '1126' + String(parseInt(x, 10)).padStart(40, '0'); // a mesma chave que a autorização devolve
         res.writeHead(200, { 'Content-Type': 'application/xml' });
-        return res.end(`<?xml version="1.0"?><nfeProc><x>${x}</x></nfeProc>`);
+        return res.end(`<?xml version="1.0"?><nfeProc><infNFe Id="NFe${chave}"/><x>${x}</x></nfeProc>`);
       }
       if (req.headers.authorization !== 'Basic ' + Buffer.from(TOKEN + ':').toString('base64')) {
         res.writeHead(401, { 'Content-Type': 'text/html' });

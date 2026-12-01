@@ -156,14 +156,14 @@ function cfgDaNota(n) {
 }
 
 /** Chamada HTTP à Focus NFe. Lança HttpError com a mensagem da Focus em caso de erro de validação. */
-async function focus(c, metodo, caminho, corpo) {
+async function focus(c, metodo, caminho, corpo, timeoutMs = TIMEOUT_MS) {
   let res;
   try {
     res = await fetch(c.base + caminho, {
       method: metodo,
       headers: { Authorization: 'Basic ' + Buffer.from(c.token + ':').toString('base64'), 'Content-Type': 'application/json' },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     const causa = e.name === 'TimeoutError' ? 'tempo esgotado' : e.cause?.code || e.cause?.message || e.message;
@@ -297,12 +297,16 @@ const SEM_XML_CANC = "n.status = 'cancelado' AND NOT EXISTS (SELECT 1 FROM xml_f
 const PERIODO_PROD = "n.ambiente = 'producao' AND substr(n.criada_em,1,10) BETWEEN ? AND ?";
 
 /** Baixa o conteúdo de um arquivo da Focus (caminho relativo → base do ambiente da nota). */
-async function baixarArquivo(c, caminho) {
+async function baixarArquivo(c, caminho, chave) {
   const url = /^https?:/i.test(caminho) ? caminho : c.base + caminho;
   const res = await fetch(url, { signal: AbortSignal.timeout(XML_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const xml = await res.text();
   if (!xml.trim()) throw new Error('arquivo vazio');
+  if (xml.length > 1_048_576) throw new Error('arquivo grande demais');
+  if (!xml.replace(/^﻿/, '').trimStart().startsWith('<')) throw new Error('conteúdo não é XML');
+  const ch = digitos(chave);
+  if (ch.length !== 44 || !xml.includes(ch)) throw new Error('XML não corresponde à chave da nota');
   return xml;
 }
 
@@ -323,7 +327,7 @@ export async function guardarXmlNfce(nfceId) {
     for (const [tipo, caminho] of alvos) {
       try {
         if (!caminho) throw new Error('caminho do XML ainda não informado pela Focus');
-        const xml = await baixarArquivo(c, caminho);
+        const xml = await baixarArquivo(c, caminho, n.chave);
         st('INSERT OR IGNORE INTO xml_fiscal (tipo, ref_id, chave, xml, criado_em) VALUES (?,?,?,?,?)').run(tipo, nfceId, n.chave, xml, agora());
       } catch (e) {
         falhou = true;
@@ -343,8 +347,13 @@ export function xmlFaltando(ini, fim) {
   return { nota: ids(SEM_XML_NOTA), cancelamento: ids(SEM_XML_CANC) };
 }
 
-/** Completa os XMLs que faltam no período (até 25 notas por chamada, 4 downloads ao mesmo tempo). */
+/**
+ * Completa os XMLs que faltam no período (até 25 notas por chamada, 4 ao mesmo tempo).
+ * Os trabalhadores param de pegar notas novas após FOCUS_BUSCA_ORCAMENTO_MS (45 s), para ficar abaixo do limite de 100 s do proxy.
+ */
 export async function buscarXmlsFaltantes({ ini, fim }) {
+  const inicio = Date.now();
+  const orcamento = Number(process.env.FOCUS_BUSCA_ORCAMENTO_MS) || 45_000;
   const pendentes = () =>
     db
       .prepare(`SELECT n.* FROM nfce n WHERE ${PERIODO_PROD} AND ((${SEM_XML_NOTA}) OR (${SEM_XML_CANC})) AND ${PAUSA_XML} ORDER BY n.id`)
@@ -359,7 +368,7 @@ export async function buscarXmlsFaltantes({ ini, fim }) {
     // Sem o caminho do XML (da nota ou do cancelamento), pergunta à Focus primeiro.
     if (!n.caminho_xml || (n.status === 'cancelado' && !n.caminho_xml_cancelamento)) {
       try {
-        const r = await focus(cfgDaNota(n), 'GET', `/v2/nfce/${encodeURIComponent(n.ref)}`);
+        const r = await focus(cfgDaNota(n), 'GET', `/v2/nfce/${encodeURIComponent(n.ref)}`, undefined, XML_TIMEOUT_MS);
         if (r.dados?.status) gravarResposta(n.id, r.dados, r.dados.status);
       } catch (e) {
         console.error(`Consulta da NFC-e ${n.id} falhou: ${e.message}`);
@@ -372,7 +381,7 @@ export async function buscarXmlsFaltantes({ ini, fim }) {
   const fila = pendentes().slice(0, 25);
   await Promise.all(
     Array.from({ length: Math.min(4, fila.length) }, async () => {
-      while (fila.length) await processar(fila.shift());
+      while (fila.length && Date.now() - inicio < orcamento) await processar(fila.shift());
     })
   );
   return { baixados, falhas, restantes: pendentes().length };

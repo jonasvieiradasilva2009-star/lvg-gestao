@@ -110,7 +110,7 @@ O que cada situação quer dizer:
 
 Dois botões geram os arquivos:
 
-- **Exportar planilha (CSV):** uma linha por nota, venda sem nota e nota de compra, para abrir no Excel.
+- **Exportar planilha (CSV):** uma linha por nota, venda sem nota e nota de compra, para abrir no Excel. A chave de acesso aparece como `NFe<chave>` para o Excel não arredondar o número.
 - **Baixar pacote do contador (.zip):** a planilha, um `LEIA-ME.txt` com o resumo do período e os XMLs organizados em pastas (`nfce/autorizadas`, `nfce/canceladas`, `nfce/denegadas` e `nfe-compras`).
 
 O sistema guarda o XML de cada nota quando ela é emitida. Se aparecer o aviso amarelo "XMLs ainda não estão guardados", clique em **Buscar na Focus**: o sistema baixa os que faltam (aparece "Baixados X…" e a tela recarrega no fim). Se alguns não puderem ser baixados naquele momento, tente de novo mais tarde. O botão só aparece com a NFC-e ligada em Configurações.

@@ -76,7 +76,9 @@ export function rotasCompras(r) {
 
       // XML original da nota (opcional): guardado para o contador. Precisa ser da mesma chave.
       const xml = typeof b.xml === 'string' && b.xml.trim() ? b.xml : null;
-      if (xml && (xml.length > 1_048_576 || !xml.includes(`Id="NFe${chave}"`))) falha('O XML enviado não corresponde à nota');
+      // O Id do infNFe pode vir com aspas simples ou duplas; alguns XMLs só trazem a chave em <chNFe>.
+      const xmlConfere = (x) => new RegExp(`\\bId\\s*=\\s*["']NFe${chave}["']`).test(x) || x.includes(`<chNFe>${chave}</chNFe>`);
+      if (xml && (xml.length > 1_048_576 || !xmlConfere(xml))) falha('O XML enviado não corresponde à nota');
 
       // Cadastrar produto novo exige produtos.editar (ou liberação do gerente).
       if (itens.some((i) => i?.acao === 'novo') && !req.permissoes.includes('produtos.editar') && !usarLiberacao(req, res, 'produtos.editar'))

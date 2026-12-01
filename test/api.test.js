@@ -535,6 +535,15 @@ test('entrada por XML da NF-e: guarda o XML original e valida contra a chave', a
   const grande = xmlDe(chC) + ' '.repeat(1_048_576);
   await erro(chamar('POST', '/nfe/importar', { ...montar(chC), xml: grande }, admin), 400, /não corresponde à nota|grande/);
 
+  // Id com aspas simples, ou só <chNFe>, também confere; outra chave continua recusada.
+  const chE = '35261112345678000190550010000007771000000055';
+  const chF = '35261112345678000190550010000007771000000066';
+  const aspasSimples = "<nfeProc><infNFe Id = 'NFe" + chE + "'></infNFe></nfeProc>";
+  await ok(chamar('POST', '/nfe/importar', { ...montar(chE), xml: aspasSimples }, admin));
+  const soChNFe = '<nfeProc><protNFe><infProt><chNFe>' + chF + '</chNFe></infProt></protNFe></nfeProc>';
+  await ok(chamar('POST', '/nfe/importar', { ...montar(chF), xml: soChNFe }, admin));
+  await erro(chamar('POST', '/nfe/importar', { ...montar('35261112345678000190550010000007771000000077'), xml: aspasSimples }, admin), 400, /não corresponde à nota/);
+
   // Sem XML: importa normalmente, sem linha em xml_fiscal.
   const r4 = await ok(chamar('POST', '/nfe/importar', montar(chD), admin));
   assert.equal(db.prepare("SELECT COUNT(*) n FROM xml_fiscal WHERE tipo='nfe_entrada' AND ref_id=?").get(r4.nota_id).n, 0);

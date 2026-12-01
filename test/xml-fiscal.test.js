@@ -49,6 +49,7 @@ const ok = async (p) => {
 };
 const prod = (cod) => db.prepare('SELECT * FROM produtos WHERE codigo=?').get(cod);
 const xmlDe = (tipo, id) => db.prepare('SELECT xml FROM xml_fiscal WHERE tipo=? AND ref_id=?').get(tipo, id);
+const chaveDe = (numero) => '1126' + String(numero).padStart(40, '0'); // mesma chave que a Focus simulada põe no XML
 const PERIODO = { ini: '2000-01-01', fim: '2999-12-31' };
 
 async function vendaNova() {
@@ -93,8 +94,10 @@ test('cancelar guarda o XML do cancelamento', async () => {
 
 test('falha no download não afeta a emissão', async () => {
   simul.xmlFalha = true;
+  const antes = console.error;
+  console.error = () => {};
   const v = await vendaNova();
-  const r = await chamar('POST', `/vendas/${v.id}/nfce`, {}, admin);
+  const r = await chamar('POST', `/vendas/${v.id}/nfce`, {}, admin).finally(() => (console.error = antes));
   assert.equal(r.status, 201);
   assert.equal(r.body.status, 'autorizado');
   nota2 = db.prepare('SELECT * FROM nfce WHERE venda_id=?').get(v.id);
@@ -133,7 +136,7 @@ test('mais de 25 faltantes: processa 25 por chamada', async () => {
   for (let i = 0; i < 27; i++) {
     const numero = String(500 + i);
     const ref = `lote-${i}`;
-    ins.run(venda, ref, numero, 'C'.repeat(44));
+    ins.run(venda, ref, numero, chaveDe(numero));
     notas.set(ref, { status: 'autorizado', numero, ref, caminho_xml_nota_fiscal: `/arquivos/${numero}.xml` });
   }
   assert.equal(xmlFaltando(PERIODO.ini, PERIODO.fim).nota.length, 27);
@@ -141,4 +144,78 @@ test('mais de 25 faltantes: processa 25 por chamada', async () => {
   assert.deepEqual(a, { baixados: 25, falhas: 0, restantes: 2 });
   const b = await buscarXmlsFaltantes(PERIODO);
   assert.deepEqual(b, { baixados: 2, falhas: 0, restantes: 0 });
+});
+
+/** Põe n notas autorizadas sem XML no período (a Focus simulada conhece cada uma). */
+function notasSemXml(prefixo, base, n) {
+  const ins = db.prepare("INSERT INTO nfce (venda_id, ref, ambiente, status, numero, chave, criada_em) VALUES (?,?,'producao','autorizado',?,?,'2026-11-30 10:00:00')");
+  for (let i = 0; i < n; i++) {
+    const numero = String(base + i);
+    const ref = `${prefixo}-${i}`;
+    ins.run(nota1.venda_id, ref, numero, chaveDe(numero));
+    notas.set(ref, { status: 'autorizado', numero, ref, caminho_xml_nota_fiscal: `/arquivos/${numero}.xml` });
+  }
+}
+async function recuperar() {
+  simul.xmlHtml = false;
+  simul.xmlFalha = false;
+  simul.atrasoXmlMs = 0;
+  delete process.env.FOCUS_BUSCA_ORCAMENTO_MS;
+  db.prepare("UPDATE nfce SET xml_falhou_em = '2000-01-01 00:00:00' WHERE xml_falhou_em IS NOT NULL").run();
+  await buscarXmlsFaltantes(PERIODO);
+  assert.deepEqual(xmlFaltando(PERIODO.ini, PERIODO.fim), { nota: [], cancelamento: [] });
+}
+
+test('resposta 200 que não é XML da nota não é guardada', async () => {
+  const antes = console.error;
+  console.error = () => {};
+  try {
+    simul.xmlHtml = true;
+    const v = await vendaNova();
+    const r = await chamar('POST', `/vendas/${v.id}/nfce`, {}, admin);
+    assert.equal(r.status, 201);
+    const n = db.prepare('SELECT * FROM nfce WHERE venda_id=?').get(v.id);
+    assert.equal(xmlDe('nfce', n.id), undefined);
+    assert.notEqual(n.xml_falhou_em, null);
+  } finally {
+    console.error = antes;
+  }
+  await recuperar();
+});
+
+test('o orçamento de tempo interrompe a busca e as notas não tomadas contam em restantes', async () => {
+  const antes = console.error;
+  console.error = () => {};
+  try {
+    notasSemXml('orc', 700, 10);
+    simul.atrasoXmlMs = 300;
+    process.env.FOCUS_BUSCA_ORCAMENTO_MS = '100';
+    const r = await buscarXmlsFaltantes(PERIODO);
+    assert.ok(r.restantes > 0, JSON.stringify(r));
+    assert.ok(r.baixados + r.falhas < 10, JSON.stringify(r));
+    assert.equal(r.restantes, 10 - r.baixados - r.falhas);
+  } finally {
+    console.error = antes;
+  }
+  await recuperar();
+});
+
+test('download pendurado: a emissão volta autorizada dentro do limite e marca a falha', async () => {
+  const antes = console.error;
+  console.error = () => {};
+  try {
+    simul.atrasoXmlMs = 2600; // acima de FOCUS_XML_TIMEOUT_MS (2000)
+    const v = await vendaNova();
+    const t0 = Date.now();
+    const r = await chamar('POST', `/vendas/${v.id}/nfce`, {}, admin);
+    assert.ok(Date.now() - t0 < 3 * 2000, 'demorou demais: ' + (Date.now() - t0));
+    assert.equal(r.status, 201);
+    assert.equal(r.body.status, 'autorizado');
+    const n = db.prepare('SELECT * FROM nfce WHERE venda_id=?').get(v.id);
+    assert.notEqual(n.xml_falhou_em, null);
+    assert.equal(xmlDe('nfce', n.id), undefined);
+  } finally {
+    console.error = antes;
+  }
+  await recuperar();
 });

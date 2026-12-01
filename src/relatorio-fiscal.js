@@ -1,6 +1,6 @@
 // Relatório fiscal para o contador: notas do período, CSV e pacote .zip com os XMLs.
 import { zipSync, strToU8 } from 'fflate';
-import { db } from './db.js';
+import { db, st } from './db.js';
 import { xmlFaltando } from './fiscal.js';
 import { data, falha, r2, agora } from './util.js';
 
@@ -104,8 +104,11 @@ export function relatorioFiscal(ini, fim) {
 // ---------- CSV ----------
 const COLUNAS = ['Tipo', 'Situação', 'Número', 'Série', 'Chave', 'Data', 'Valor', 'Venda nº', 'Fornecedor', 'CNPJ fornecedor', 'Cancelada em', 'Justificativa', 'Mensagem', 'XML guardado'];
 const dinheiro = (v) => (v == null ? '' : Number(v).toFixed(2).replace('.', ','));
+const NUMERO = /^-?\d+(,\d+)?$/;
 const celula = (v) => {
-  const s = v == null ? '' : String(v);
+  let s = v == null ? '' : String(v);
+  // Texto que o Excel leria como fórmula ganha um apóstrofo na frente (números, inclusive negativos, ficam como estão).
+  if (typeof v === 'string' && /^[=+\-@]/.test(s) && !NUMERO.test(s)) s = "'" + s;
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const simNao = (b) => (b ? 'Sim' : 'Não');
@@ -113,10 +116,10 @@ const simNao = (b) => (b ? 'Sim' : 'Não');
 export function csvFiscal(rel) {
   const linhas = [COLUNAS];
   for (const v of rel.vendas)
-    linhas.push(['NFC-e', v.situacao, v.numero, v.serie, v.chave, v.data, dinheiro(v.valor), v.venda_id, '', '', v.cancelada_em, v.justificativa, v.mensagem, simNao(v.tem_xml)]);
+    linhas.push(['NFC-e', v.situacao, v.numero, v.serie, v.chave ? `NFe${v.chave}` : '', v.data, dinheiro(v.valor), v.venda_id, '', '', v.cancelada_em, v.justificativa, v.mensagem, simNao(v.tem_xml)]);
   for (const s of rel.sem_nota) linhas.push(['Venda sem nota', 'Sem nota', '', '', '', s.data, dinheiro(s.valor), s.venda_id, '', '', '', '', '', '']);
   for (const e of rel.entradas)
-    linhas.push(['NF-e compra', 'Recebida', e.numero, e.serie, e.chave, e.emissao, dinheiro(e.valor), '', e.fornecedor, e.cnpj, '', '', '', simNao(e.tem_xml)]);
+    linhas.push(['NF-e compra', 'Recebida', e.numero, e.serie, e.chave ? `NFe${e.chave}` : '', e.emissao, dinheiro(e.valor), '', e.fornecedor, e.cnpj, '', '', '', simNao(e.tem_xml)]);
   return '﻿' + linhas.map((l) => l.map(celula).join(';')).join('\r\n') + '\r\n';
 }
 
@@ -159,33 +162,52 @@ function leiaMe(rel) {
     if (v.faltam.includes('nota')) faltam.push(`${id} - XML da nota (nfce/${v.situacao.toLowerCase()}s)`);
     if (v.faltam.includes('cancelamento')) faltam.push(`${id} - XML do cancelamento (nfce/canceladas)`);
   }
-  secao('XMLS QUE FALTAM (use "Buscar XMLs que faltam" e exporte de novo)', faltam);
+  secao('XMLS QUE FALTAM (use "Buscar na Focus" e exporte de novo)', faltam);
   secao(
     'NOTAS DE COMPRA SEM XML',
     rel.entradas.filter((e) => !e.tem_xml).map((e) => `Nº ${e.numero} - ${e.fornecedor} - ${e.chave}`)
   );
-  return L.join('\r\n');
+  return L.join('\r\n') + '\r\n';
 }
 
+const soDigitos = (c) => String(c ?? '').replace(/\D/g, '');
+
 export function zipFiscal(rel) {
-  const xml = (tipo, id) => db.prepare('SELECT xml FROM xml_fiscal WHERE tipo = ? AND ref_id = ?').get(tipo, id)?.xml;
+  // Um único SELECT por tipo, com todos os ids do relatório.
+  const carregar = (tipo, ids) => {
+    const m = new Map();
+    for (const r of st('SELECT ref_id, xml FROM xml_fiscal WHERE tipo = ? AND ref_id IN (SELECT value FROM json_each(?))').all(tipo, JSON.stringify(ids))) m.set(r.ref_id, r.xml);
+    return m;
+  };
+  const idsNfce = rel.vendas.map((v) => v.nfce_id);
+  const nfce = carregar('nfce', idsNfce);
+  const canc = carregar('nfce_cancelamento', idsNfce);
+  const nfe = carregar('nfe_entrada', rel.entradas.map((e) => e.id));
+
   const arquivos = {
     [`notas-${rel.ini}-a-${rel.fim}.csv`]: strToU8(csvFiscal(rel)),
     'LEIA-ME.txt': strToU8(leiaMe(rel)),
   };
+  // Nome seguro: só os 44 dígitos da chave; sem chave válida usa o id. Nome repetido ganha -<id>.
+  const guardar = (pasta, chave, prefixo, id, sufixo, xml) => {
+    const d = soDigitos(chave);
+    const base = d.length === 44 ? `${d}-${sufixo}` : `${prefixo}-${id}${sufixo === 'nfce' || sufixo === 'nfe' ? '' : '-' + sufixo}`;
+    const nomeDe = (b) => `${pasta}/${b}.xml`;
+    let nome = nomeDe(base);
+    if (nome in arquivos) nome = nomeDe(`${base}-${id}`);
+    arquivos[nome] = strToU8(xml);
+  };
   const pasta = { Autorizada: 'autorizadas', Cancelada: 'canceladas', Denegada: 'denegadas' };
   for (const v of rel.vendas) {
-    if (!pasta[v.situacao] || !v.chave) continue;
-    const nota = xml('nfce', v.nfce_id);
-    if (nota) arquivos[`nfce/${pasta[v.situacao]}/${v.chave}-nfce.xml`] = strToU8(nota);
-    if (v.situacao === 'Cancelada') {
-      const can = xml('nfce_cancelamento', v.nfce_id);
-      if (can) arquivos[`nfce/canceladas/${v.chave}-cancelamento.xml`] = strToU8(can);
-    }
+    if (!pasta[v.situacao]) continue;
+    const nota = nfce.get(v.nfce_id);
+    if (nota) guardar(`nfce/${pasta[v.situacao]}`, v.chave, 'nfce', v.nfce_id, 'nfce', nota);
+    const can = v.situacao === 'Cancelada' && canc.get(v.nfce_id);
+    if (can) guardar('nfce/canceladas', v.chave, 'nfce', v.nfce_id, 'cancelamento', can);
   }
   for (const e of rel.entradas) {
-    const nfe = e.chave && xml('nfe_entrada', e.id);
-    if (nfe) arquivos[`nfe-compras/${e.chave}-nfe.xml`] = strToU8(nfe);
+    const x = nfe.get(e.id);
+    if (x) guardar('nfe-compras', e.chave, 'nfe', e.id, 'nfe', x);
   }
-  return zipSync(arquivos);
+  return zipSync(arquivos, { level: 1 });
 }

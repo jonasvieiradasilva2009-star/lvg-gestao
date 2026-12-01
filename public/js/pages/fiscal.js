@@ -110,11 +110,11 @@ export default async function (el) {
       <div class="card">${tabela(COLUNAS[aba], lista, { vazio: VAZIO[aba] })}</div>`;
   }
 
-  async function gerar() {
-    periodo = lerPeriodo();
+  async function gerar(pedido = lerPeriodo()) {
     saida.innerHTML = '<p class="muted">Gerando...</p>';
     try {
-      dados = await api.get('/fiscal/notas' + qs(periodo));
+      dados = await api.get('/fiscal/notas' + qs(pedido));
+      periodo = pedido; // só vale depois de um Gerar bem-sucedido: é o que a busca e a exportação usam
       desenhar();
     } catch (e) {
       dados = null;
@@ -129,25 +129,28 @@ export default async function (el) {
     const msg = el.querySelector('[data-msg]');
     if (btn) btn.disabled = true;
     let baixados = 0;
-    let restantes = 0;
+    let falhas = 0;
     try {
       for (;;) {
         const r = await api.post('/fiscal/xml/buscar', periodo);
         baixados += r.baixados;
-        restantes = r.restantes;
-        if (msg) msg.textContent = `Baixados ${baixados}…`;
-        if (restantes <= 0 || r.baixados <= 0) break;
+        falhas += r.falhas;
+        if (msg) msg.textContent = `Baixados ${baixados}${falhas ? ` (${falhas} com falha)` : ''}…`;
+        if (r.restantes <= 0 || r.baixados <= 0) break;
       }
-      aviso = restantes > 0 ? `${restantes} ${restantes === 1 ? 'não pôde ser baixado' : 'não puderam ser baixados'} agora; tente mais tarde.` : '';
-      await gerar();
-      if (!restantes) toast(`${baixados} XML${baixados === 1 ? ' baixado' : 's baixados'}.`, 'ok');
     } catch (e) {
       erroToast(e);
-      if (btn) btn.disabled = false;
-    } finally {
-      buscando = false;
-      aviso = '';
     }
+    // Recarrega sempre (também após erro no meio): mostra o que já foi guardado e limpa o texto de progresso.
+    aviso = '';
+    await gerar(periodo);
+    const n = dados?.xml_faltando || 0;
+    if (n > 0) {
+      aviso = `${n} ${n === 1 ? 'não pôde ser baixado' : 'não puderam ser baixados'} agora; tente mais tarde.`;
+      desenhar();
+    }
+    if (baixados > 0) toast(`${baixados} XML${baixados === 1 ? ' baixado' : 's baixados'}.`, 'ok');
+    buscando = false;
   }
 
   form.onsubmit = (e) => {
@@ -166,7 +169,13 @@ export default async function (el) {
     }
   });
   on(el, 'click', '[data-buscar]', buscarNaFocus);
-  el.querySelector('[data-csv]').onclick = () => baixarArquivo('/fiscal/notas.csv' + qs(lerPeriodo()), 'notas.csv').catch(erroToast);
-  el.querySelector('[data-zip]').onclick = () => baixarArquivo('/fiscal/exportar.zip' + qs(lerPeriodo()), 'contador.zip').catch(erroToast);
+  // A exportação usa o período do último Gerar, não o que está digitado agora; sem relatório gerado, gera primeiro.
+  const exportar = async (rota, nome) => {
+    if (!dados) await gerar();
+    if (!dados) return;
+    await baixarArquivo(rota + qs(periodo), nome);
+  };
+  el.querySelector('[data-csv]').onclick = () => exportar('/fiscal/notas.csv', 'notas.csv').catch(erroToast);
+  el.querySelector('[data-zip]').onclick = () => exportar('/fiscal/exportar.zip', 'contador.zip').catch(erroToast);
   await gerar();
 }

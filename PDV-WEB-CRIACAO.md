@@ -6,7 +6,7 @@
 
 **Data de criação:** 27/11/2026
 **Novidades da 2.1:** tela **Fiscal (contador)** (menu Gestão, permissão `relatorios`): notas do período (NFC-e de produção por situação, vendas sem nota e NF-e de compra), planilha CSV e pacote .zip com os XMLs para o contador; o sistema passa a guardar o XML das notas na tabela `xml_fiscal` e tem o botão "Buscar na Focus" para baixar os que faltam. Ver seção 4.9.1.
-**Situação:** versão 2.0 pronta e testada (30/11/2026): a base do **modo SaaS (várias lojas)** passou nos 51 testes de integração. A 1.4 (modo local, uma loja) segue como o padrão e não mudou. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
+**Situação:** versão 2.1 pronta e testada (01/12/2026): o **relatório fiscal para o contador** (XMLs guardados, planilha e pacote .zip) foi somado à base do **modo SaaS (várias lojas)** da 2.0, que passou nos 51 testes de integração. A 1.4 (modo local, uma loja) segue como o padrão e não mudou. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
 **Novidades da 2.0:** modo SaaS opcional (`MODO=saas`): uma loja por subdomínio (`apelido.seudominio.com.br`), cada uma com banco, usuários e backups próprios; banco central (`central.db`) com lojas, operadores e registro de ações; painel do dono em `painel.seudominio.com.br` (criar, suspender e reativar lojas, nova senha do administrador, baixar backup); loja suspensa ou inexistente não abre; limite de bancos abertos ao mesmo tempo (`LOJAS_ABERTAS`); script `npm run painel:operador` para criar o primeiro operador.
 **Novidades da 1.1:** backup automático diário e importação de produtos por planilha (Excel ou CSV).
 **Novidades da 1.4:** pronto para publicar na internet com HTTPS pelo Cloudflare Tunnel (guia `PUBLICAR-ONLINE.md`), troca obrigatória da senha padrão, cabeçalhos de segurança (CSP, HSTS) e início automático com o Windows.
@@ -270,7 +270,7 @@ O próprio usuário não pode se liberar, e usuários, configurações e backup 
 | `produto_fornecedor` | fornecedor_id, codigo_fornecedor, produto_id, fator (vínculo aprendido na entrada por XML) |
 | `notas_entrada` | id, chave (única), numero, serie, emissao, fornecedor_id, valor_total, usuario_id, data |
 | `liberacoes` | id, usuario_id, supervisor_id, permissao, data |
-| `nfce` | id, venda_id, ref (única), ambiente, status, status_sefaz, mensagem, numero, serie, chave, qrcode_url, url_consulta, caminho_danfe, caminho_xml, contingencia, cpf_cnpj_destinatario, usuario_id, criada_em, atualizada_em, cancelada_em, justificativa_cancelamento |
+| `nfce` | id, venda_id, ref (única), ambiente, status, status_sefaz, mensagem, numero, serie, chave, qrcode_url, url_consulta, caminho_danfe, caminho_xml, caminho_xml_cancelamento, xml_falhou_em, contingencia, cpf_cnpj_destinatario, usuario_id, criada_em, atualizada_em, cancelada_em, justificativa_cancelamento |
 | `xml_fiscal` | id, tipo (`nfce`/`nfce_cancelamento`/`nfe_entrada`), ref_id (id da `nfce` ou da `notas_entrada`), chave, xml, criado_em; único por (tipo, ref_id). A tabela `nfce` ganhou `xml_falhou_em` (última falha ao baixar o XML) |
 | `contas` | id, tipo (PAGAR/RECEBER), descricao, categoria, valor, vencimento, data_pagamento, valor_pago, forma_pagamento, status (ABERTA/PAGA/CANCELADA), cliente_id, fornecedor_id, venda_id, observacao |
 

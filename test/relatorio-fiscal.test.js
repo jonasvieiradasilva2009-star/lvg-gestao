@@ -216,6 +216,11 @@ test('csv', async () => {
   assert.ok(a.endsWith(';Sim'));
   assert.ok(linhas.some((l) => l.startsWith('Venda sem nota;')));
   assert.ok(linhas.some((l) => l.startsWith('NF-e compra;') && l.endsWith(';Não')));
+  // A chave sai como NFe<chave> para o Excel não arredondar o número; sem chave, a coluna fica vazia.
+  const chA = rel.vendas.find((x) => x.venda_id === V.A.id).chave;
+  assert.equal(a.split(';')[4], `NFe${chA}`);
+  assert.equal(linhas.find((l) => l.startsWith('NF-e compra;') && l.includes(CH_COMPRA)).split(';')[4], `NFe${CH_COMPRA}`);
+  assert.equal(linhas.find((l) => l.startsWith('Venda sem nota;')).split(';')[4], '');
 });
 
 test('zip', async () => {
@@ -242,6 +247,8 @@ test('zip', async () => {
   assert.match(leia, new RegExp(`venda ${V.D.id}\\b`, 'i'));
   assert.match(leia, new RegExp(CH_COMPRA_SEM));
   assert.ok(leia.includes(INI));
+  assert.ok(leia.endsWith('\r\n'), 'LEIA-ME termina com quebra de linha');
+  assert.ok(!leia.includes('Buscar XMLs que faltam'));
 });
 
 test('período vazio', async () => {
@@ -324,4 +331,45 @@ test('limite de 366 dias', async () => {
   // 2026-01-01 + 365 dias = 2027-01-01: 366 dias contando os dois extremos.
   await ok(chamar('GET', `/fiscal/notas?ini=2026-01-01&fim=${ate(366)}`, undefined, admin));
   await erro(chamar('GET', `/fiscal/notas?ini=2026-01-01&fim=${ate(367)}`, undefined, admin), 400, /1 ano/);
+});
+
+test('csv: texto que parece fórmula ganha apóstrofo; números negativos não', async () => {
+  const chave = '35261112345678000190550010000099031000099031';
+  const nome = '=HYPERLINK("http://x";"clique")';
+  await ok(chamar('POST', '/nfe/importar', notaCompra(chave, { fornecedor: { cnpj: '98.765.432/0001-10', nome } }), admin));
+  const r = await ok(chamar('GET', '/fiscal/notas.csv' + PERIODO, undefined, admin));
+  assert.ok(r.body.includes(`;"'=HYPERLINK(""http://x"";""clique"")";`), 'fórmula neutralizada');
+  assert.ok(!r.body.includes(';=HYPERLINK'));
+  const { csvFiscal } = await import('../src/relatorio-fiscal.js');
+  const csv = csvFiscal({ vendas: [], sem_nota: [{ data: '2026-01-01', valor: -5, venda_id: 1 }], entradas: [] });
+  assert.ok(csv.includes(';-5,00;'), 'valor negativo intacto');
+});
+
+test('zip: nome do arquivo seguro, sem pular XML e sem sobrescrever repetidos', async () => {
+  const v = await vendaNova();
+  const xmlNota = () => db.prepare("INSERT INTO xml_fiscal (tipo, ref_id, chave, xml, criado_em) VALUES ('nfce', ?, ?, ?, ?)");
+  try {
+    const ruim = tentativa(v.id, 'autorizado', { numero: '910', chave: '../x' });
+    xmlNota().run(ruim, '../x', '<nfeProc>traversal</nfeProc>', agoraTexto());
+    const v2 = await vendaNova();
+    const dupA = tentativa(v2.id, 'autorizado', { numero: '911', chave: '7'.repeat(44) });
+    xmlNota().run(dupA, '7'.repeat(44), '<nfeProc>dupA</nfeProc>', agoraTexto());
+    const v3 = await vendaNova();
+    const dupB = tentativa(v3.id, 'autorizado', { numero: '912', chave: '7'.repeat(44) });
+    xmlNota().run(dupB, '7'.repeat(44), '<nfeProc>dupB</nfeProc>', agoraTexto());
+    try {
+      const r = await ok(chamar('GET', '/fiscal/exportar.zip' + PERIODO, undefined, admin));
+      const z = unzipSync(new Uint8Array(r.buf));
+      const nomes = Object.keys(z);
+      assert.ok(nomes.every((n) => !n.includes('..') && !n.startsWith('/')), nomes.join(','));
+      assert.match(strFromU8(z[`nfce/autorizadas/nfce-${ruim}.xml`]), /traversal/);
+      assert.match(strFromU8(z[`nfce/autorizadas/${'7'.repeat(44)}-nfce.xml`]), /dupA/);
+      assert.match(strFromU8(z[`nfce/autorizadas/${'7'.repeat(44)}-nfce-${dupB}.xml`]), /dupB/);
+    } finally {
+      limpar(v2.id);
+      limpar(v3.id);
+    }
+  } finally {
+    limpar(v.id);
+  }
 });
