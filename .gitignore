@@ -4,3 +4,4 @@ data/
 .superpowers/
 .worktrees/
 instalador/saida/
+.env

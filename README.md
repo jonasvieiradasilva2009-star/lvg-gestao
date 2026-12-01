@@ -187,6 +187,18 @@ O sistema faz **uma cópia por dia automaticamente** enquanto estiver ligado e g
 | `PORT` | `3000` | Porta HTTP |
 | `DATA_DIR` | `./data` | Pasta onde ficam todos os dados |
 | `TRUST_PROXY` | `loopback` | Proxy confiável (`loopback`, número ou lista de CIDRs). Atrás do Docker ou de outro proxy, defina para que o IP real do cliente valha no bloqueio de tentativas de login |
+| `DEMO_APELIDO` | (vazia) | Apelido da loja de demonstração, ex.: `demo`. Sem ela, não há demo (opcional) |
+| `DEMO_WHATSAPP` | (vazia) | WhatsApp da faixa da demo, só dígitos com DDI, ex.: `5511999999999` (opcional) |
+
+### Loja de demonstração
+
+Com `DEMO_APELIDO` definida (ex.: `demo`), o sistema cria a loja `demo.seudominio.com.br` com dados de exemplo (produtos, clientes, vendas dos últimos 30 dias). Ela é **recriada todo dia às 4h (horário de Brasília)** e na partida, se ainda não existir.
+
+- Usuários: `demo` / `demo` (gerente) e `caixa` / `caixa` (caixa). A tela de login mostra os dois e o botão **Entrar na demonstração**.
+- Uma faixa no topo avisa que é demonstração e leva ao WhatsApp (`DEMO_WHATSAPP`).
+- Ficam bloqueados (erro 403): trocar senha, usuários, configurações da empresa, backup, NFC-e e busca de XML na Focus.
+- `seudominio.com.br` e `www.seudominio.com.br` redirecionam para a demo.
+- O painel lista a demo, mas não deixa suspender, reativar, gerar senha ou baixar backup dela.
 
 ### Onde ficam os dados
 
@@ -245,6 +257,10 @@ No SaaS, o `/api/saude` precisa ser chamado **no endereço de uma loja ativa** (
 - **Todos os backups (das lojas e do `central.db`) ficam no mesmo servidor.** Se o servidor se perder, os backups se perdem junto. O backup fora do servidor é a próxima etapa e ainda não existe. Até lá, **sincronize a pasta `DATA_DIR` para fora do servidor** (por exemplo com `rclone` para o Cloudflare R2 ou Google Drive) e/ou baixe cópias pelo painel.
 - O servidor roda como **um único processo**; não rode duas cópias apontando para a mesma pasta de dados.
 - No SaaS, a escolha de pasta de backup (OneDrive etc.) não existe: o backup é gerenciado pelo provedor.
+
+### Hospedar em um VPS
+
+Para colocar tudo no ar em um servidor próprio (Docker Compose + Cloudflare Tunnel, com a demonstração), siga o guia **[HOSPEDAR-VPS.md](HOSPEDAR-VPS.md)**.
 
 ## Segurança em produção
 

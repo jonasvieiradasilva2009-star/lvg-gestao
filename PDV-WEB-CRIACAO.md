@@ -5,6 +5,7 @@
 > O ambiente em nuvem da conversa original é temporário. **Guarde este `.md` e o `.zip` no seu computador.**
 
 **Data de criação:** 27/11/2026
+**Novidades da 2.2:** loja de demonstração no modo SaaS (`DEMO_APELIDO`, recriada todo dia às 4h, login à vista, faixa com WhatsApp, rotas sensíveis bloqueadas, domínio raiz redireciona para a demo) e hospedagem em VPS com Docker Compose e Cloudflare Tunnel (`HOSPEDAR-VPS.md`).
 **Novidades da 2.1:** tela **Fiscal (contador)** (menu Gestão, permissão `relatorios`): notas do período (NFC-e de produção por situação, vendas sem nota e NF-e de compra), planilha CSV e pacote .zip com os XMLs para o contador; o sistema passa a guardar o XML das notas na tabela `xml_fiscal` e tem o botão "Buscar na Focus" para baixar os que faltam. Ver seção 4.9.1.
 **Situação:** versão 2.1 pronta e testada (01/12/2026): o **relatório fiscal para o contador** (XMLs guardados, planilha e pacote .zip) foi somado à base do **modo SaaS (várias lojas)** da 2.0, que passou nos 51 testes de integração. A 1.4 (modo local, uma loja) segue como o padrão e não mudou. **A NFC-e ainda não foi testada contra a Focus NFe de verdade**: falta o teste em homologação com a conta da loja.
 **Novidades da 2.0:** modo SaaS opcional (`MODO=saas`): uma loja por subdomínio (`apelido.seudominio.com.br`), cada uma com banco, usuários e backups próprios; banco central (`central.db`) com lojas, operadores e registro de ações; painel do dono em `painel.seudominio.com.br` (criar, suspender e reativar lojas, nova senha do administrador, baixar backup); loja suspensa ou inexistente não abre; limite de bancos abertos ao mesmo tempo (`LOJAS_ABERTAS`); script `npm run painel:operador` para criar o primeiro operador.
@@ -45,10 +46,14 @@ pdv-web/
 ├── iniciar.bat            Instalador/iniciador de 2 cliques (Windows)
 ├── iniciar.sh             Instalador/iniciador (macOS/Linux)
 ├── Dockerfile             Imagem Docker (node:22-bookworm-slim)
+├── docker-compose.yml     VPS: serviço pdv (modo SaaS, volume dados) + cloudflared (Cloudflare Tunnel)
+├── .env.exemplo           Modelo do .env do VPS (SAAS_DOMINIO, DEMO_APELIDO, DEMO_WHATSAPP, TUNNEL_TOKEN); o .env real não vai para o git
+├── HOSPEDAR-VPS.md        Passo a passo para hospedar em um VPS com a loja de demonstração
 ├── README.md              Manual de uso e instalação
 ├── PUBLICAR-ONLINE.md     Passo a passo para publicar com HTTPS (Cloudflare Tunnel)
 ├── publicar/              ligar-com-o-windows.bat/.ps1 (tarefa agendada que inicia o servidor com o Windows e reinicia se cair),
-│                          desligar-com-o-windows.bat, verificar.ps1 (sistema, tarefa, túnel e endereço público)
+│                          desligar-com-o-windows.bat, verificar.ps1 (sistema, tarefa, túnel e endereço público),
+│                          atualizar-vps.sh (git pull, docker compose up --build e verificação de saúde no VPS)
 ├── PDV-WEB-CRIACAO.md     Este documento
 ├── package.json
 ├── src/
@@ -417,6 +422,7 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 - `TRUST_PROXY` (padrão `loopback`): quem é proxy confiável para o `X-Forwarded-For`. Aceita `loopback`, um número ou uma lista de CIDRs. Atrás do Docker ou de outro proxy, defina-o para que o IP real do cliente seja usado no bloqueio de tentativas de login.
 - `JWT_SECRET`.
 - `SEED_DEMO` (0 para começar sem dados de demonstração).
+- `DEMO_APELIDO` (opcional, só no SaaS): apelido da loja de demonstração (ex.: `demo`), recriada todo dia às 4h de America/Sao_Paulo. `DEMO_WHATSAPP` (opcional): só dígitos com DDI, usada no link da faixa da demo. Rotas sensíveis respondem 403 na demo e o domínio raiz e `www.` redirecionam para ela.
 - `MODO` (`local` por padrão; `saas` liga o modo de várias lojas). No SaaS, `SAAS_DOMINIO` (ex.: `seudominio.com.br`) é obrigatória e `LOJAS_ABERTAS` (padrão 50) limita os bancos abertos ao mesmo tempo.
 
 | Variável | Padrão | Uso |
@@ -429,6 +435,10 @@ docker run -d --name pdv -p 3000:3000 -v pdv-dados:/app/data pdv-web
 | `MODO` | local | `saas` = várias lojas por subdomínio |
 | `SAAS_DOMINIO` | (obrigatória no SaaS) | Domínio base das lojas |
 | `LOJAS_ABERTAS` | 50 | Bancos de loja abertos ao mesmo tempo |
+| `DEMO_APELIDO` | (vazia) | Apelido da loja de demonstração (SaaS) |
+| `DEMO_WHATSAPP` | (vazia) | WhatsApp da faixa da demo (dígitos com DDI) |
+
+**Hospedagem em VPS:** `docker-compose.yml` (pdv + cloudflared, `TRUST_PROXY=172.16.0.0/12`, sem portas publicadas) e `HOSPEDAR-VPS.md`; atualização com `bash publicar/atualizar-vps.sh`.
 
 **Modo SaaS (resumo; passo a passo no README):** DNS curinga `*.seudominio.com.br` no Cloudflare; `MODO=saas SAAS_DOMINIO=seudominio.com.br npm start`; `npm run painel:operador -- --email ... --nome "..."`; criar lojas em `painel.<domínio>`. Teste local: `SAAS_DOMINIO=localhost` e `http://painel.localhost:3000`.
 

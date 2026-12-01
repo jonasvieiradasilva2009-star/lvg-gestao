@@ -1,0 +1,42 @@
+# LVG Sistemas PDV: hospedagem em VPS (sistema + Cloudflare Tunnel).
+# Os valores vêm do arquivo .env (copie de .env.exemplo). O .env nunca vai para o git.
+# Passo a passo: HOSPEDAR-VPS.md
+
+services:
+  pdv:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - dados:/app/data
+    environment:
+      MODO: saas
+      SAAS_DOMINIO: ${SAAS_DOMINIO:?defina SAAS_DOMINIO no arquivo .env}
+      DEMO_APELIDO: ${DEMO_APELIDO:?defina DEMO_APELIDO no arquivo .env}
+      DEMO_WHATSAPP: ${DEMO_WHATSAPP:-}
+      # As redes do Docker ficam em 172.16.0.0/12. O cloudflared chega ao sistema por
+      # essa rede, então é nela que confiamos para ler o IP real do cliente.
+      TRUST_PROXY: 172.16.0.0/12
+    # Sem "ports": o sistema não fica exposto na internet, só o túnel o alcança.
+    healthcheck:
+      # A imagem slim não tem curl; usa o próprio Node. O /api/saude só responde no host de uma loja ativa.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get({host:'127.0.0.1',port:3000,path:'/api/saude',headers:{Host:'${DEMO_APELIDO}.${SAAS_DOMINIO}'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?defina TUNNEL_TOKEN no arquivo .env}
+    depends_on:
+      - pdv
+
+volumes:
+  dados:
