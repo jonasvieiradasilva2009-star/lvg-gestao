@@ -298,6 +298,8 @@ test('limite de tamanho: acima dele a demo recusa escritas, mas leituras e lojas
     assert.equal(r.status, 403, JSON.stringify(r.body));
     assert.equal(r.body.erro, MSG_DEMO);
     await ok(chamar(D, 'GET', '/api/produtos', undefined, t));
+    await ok(chamar(D, 'POST', '/api/auth/login', { login: 'demo', senha: 'demo' }));
+    await ok(chamar(D, 'POST', '/API/Auth/Login/', { login: 'demo', senha: 'demo' }));
     await ok(chamar(R, 'POST', '/api/produtos', { codigo: 'REAL-1', nome: 'Produto real', preco_venda: 1 }, tr));
   } finally {
     _definirLimiteDemoParaTeste();

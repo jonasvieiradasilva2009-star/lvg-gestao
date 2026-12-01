@@ -45,7 +45,9 @@ export function bloquearNaDemo(req, _res, next) {
   if (req.painel || !ehDemo(req.loja)) return next();
   const p = req.path.toLowerCase().replace(/(.)\/+$/, '$1'); // as rotas do Express não diferenciam maiúsculas
   if (BLOQUEADAS.some(([metodos, re]) => metodos.includes(req.method) && re.test(p))) return next(new HttpError(403, NA_DEMO));
-  if (req.method !== 'GET' && req.method !== 'HEAD' && tamanhoBanco() > limiteDemo) return next(new HttpError(403, NA_DEMO));
+  // Demo cheia: só leituras e o login (que grava quase nada) até a recriação.
+  const livre = req.method === 'GET' || req.method === 'HEAD' || (req.method === 'POST' && p === '/api/auth/login');
+  if (!livre && tamanhoBanco() > limiteDemo) return next(new HttpError(403, NA_DEMO));
   next();
 }
 

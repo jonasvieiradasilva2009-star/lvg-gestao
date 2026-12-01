@@ -264,7 +264,7 @@ O arquivo tem as cópias diárias já prontas dentro dele (`lojas/<id>/backups/`
 
 ## Proteção extra para a demo (opcional)
 
-A demo é aberta ao público. O sistema já limita o tamanho dela (acima de 50 MB ela recusa qualquer gravação, inclusive novos logins, até a recriação das 4h) e não guarda backup dela. Se quiser ir além, crie no Cloudflare uma regra gratuita de limite de requisições (**Security → WAF → Rate limiting rules**) para `demo.seudominio.com.br`, por exemplo bloqueando por 10 segundos quem passar de 100 requisições em 10 segundos.
+A demo é aberta ao público. O sistema já limita o tamanho dela (acima de 50 MB os visitantes ainda entram e consultam, mas as alterações são recusadas até a recriação das 4h) e não guarda backup dela. Se quiser ir além, crie no Cloudflare uma regra gratuita de limite de requisições (**Security → WAF → Rate limiting rules**) para `demo.seudominio.com.br`, por exemplo bloqueando por 10 segundos quem passar de 100 requisições em 10 segundos.
 
 ---
 
