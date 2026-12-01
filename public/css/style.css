@@ -113,6 +113,14 @@ small, .muted { color: var(--muted); }
 .topbar .usuario { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-weight: 700; }
 .btn-menu { display: none; }
+/* Faixa da demo: ocupa espaço no fluxo e gruda no topo junto com a barra, sem cobrir nada. */
+.topo-fixo { position: sticky; top: 0; z-index: 20; }
+.topo-fixo .topbar { position: static; }
+.faixa-demo { background: var(--primary); color: #fff; padding: 7px 20px; font-size: 13px; text-align: center; overflow-wrap: anywhere; }
+.faixa-demo a { color: #fff; font-weight: 700; text-decoration: underline; }
+.demo-quadro { background: var(--primary-soft); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 14px; display: grid; gap: 4px; font-size: 14px; }
+.demo-quadro code { font-weight: 700; }
+.demo-quadro .btn { margin-top: 8px; justify-content: center; }
 .page { padding: 20px; max-width: 1400px; width: 100%; }
 .backdrop-menu { display: none; }
 
@@ -123,6 +131,7 @@ small, .muted { color: var(--muted); }
   .layout.menu-aberto .backdrop-menu { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .4); z-index: 50; }
   .btn-menu { display: inline-flex; }
   .topbar { padding: 10px 16px; }
+  .faixa-demo { padding: 6px 16px; font-size: 12px; }
   .topbar .usuario .nome { display: none; }
   .page { padding: 16px; }
 }
@@ -290,7 +299,7 @@ kbd { font: 600 11px var(--mono); background: var(--surface-2); border: 1px soli
 
 /* ---------- Impressão de relatórios ---------- */
 @media print {
-  .sidebar, .topbar, .no-print, .toolbar, .abas, #toasts { display: none !important; }
+  .sidebar, .topbar, .faixa-demo, .no-print, .toolbar, .abas, #toasts { display: none !important; }
   .layout { display: block; }
   body { background: #fff; color: #000; }
   .page { padding: 0; max-width: none; }

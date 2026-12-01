@@ -88,6 +88,16 @@ function telaLogin() {
   raiz.innerHTML = `
     <div class="login-wrap"><div class="card login">
       <div class="brand"><div class="brand-logo">${icone('pdv')}</div><div>${esc(estado.loja?.fantasia || estado.loja?.nome || 'LVG Sistemas PDV')}<small>Ponto de venda e gestão comercial</small></div></div>
+      ${
+        estado.loja?.demo
+          ? `<div class="demo-quadro">
+        <strong>Loja de demonstração</strong>
+        <div>Gerente: <code>demo</code> / <code>demo</code></div>
+        <div>Caixa: <code>caixa</code> / <code>caixa</code></div>
+        <button class="btn btn-primary" type="button" data-demo-entrar>Entrar na demonstração</button>
+      </div>`
+          : ''
+      }
       <form>
         <div class="field"><label for="lg">Login</label><input id="lg" name="login" autocomplete="username" required autofocus></div>
         <div class="field"><label for="sn">Senha</label><input id="sn" name="senha" type="password" autocomplete="current-password" required></div>
@@ -97,6 +107,11 @@ function telaLogin() {
     </div></div>`;
   const form = raiz.querySelector('form');
   form.login.focus();
+  raiz.querySelector('[data-demo-entrar]')?.addEventListener('click', () => {
+    form.login.value = 'demo';
+    form.senha.value = 'demo';
+    form.requestSubmit();
+  });
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = form.querySelector('button');
@@ -118,6 +133,14 @@ function telaLogin() {
 }
 
 // ---------- Layout ----------
+/** Faixa da loja de demonstração: fica no fluxo da coluna principal, sem cobrir o menu nem o PDV. */
+function faixaDemo() {
+  const zap = String(estado.loja?.whatsapp || '').replace(/\D/g, '');
+  const aviso = 'Loja de demonstração: os dados voltam ao início todo dia.';
+  const gostou = zap ? ` Gostou? <a href="https://wa.me/${zap}" target="_blank" rel="noopener">Fale com a gente</a>` : '';
+  return `<div class="faixa-demo" role="status">${aviso}${gostou}</div>`;
+}
+
 async function montarLayout() {
   try {
     estado.config = await api.get('/config');
@@ -134,6 +157,7 @@ async function montarLayout() {
     .join('');
   const u = estado.usuario;
   const perfis = { admin: 'Administrador', gerente: 'Gerente', caixa: 'Operador de caixa' };
+  const demo = !!estado.loja?.demo;
   raiz.innerHTML = `
     <div class="layout">
       <aside class="sidebar">
@@ -143,6 +167,7 @@ async function montarLayout() {
       </aside>
       <div class="backdrop-menu" data-fechar-menu></div>
       <div class="main">
+        ${demo ? `<div class="topo-fixo">${faixaDemo()}` : ''}
         <header class="topbar">
           <button class="btn btn-ghost btn-icon btn-menu" data-abrir-menu aria-label="Abrir menu">${icone('menu')}</button>
           <h1 data-titulo></h1>
@@ -153,6 +178,7 @@ async function montarLayout() {
             <button class="btn btn-ghost btn-icon" data-sair title="Sair" aria-label="Sair">${icone('sair')}</button>
           </div>
         </header>
+        ${demo ? '</div>' : ''}
         <main class="page" data-pagina></main>
       </div>
     </div>`;
