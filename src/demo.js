@@ -3,13 +3,32 @@ import bcrypt from 'bcryptjs';
 import { SAAS, DEMO_APELIDO } from './modo.js';
 import { central, lojaPorApelido } from './central.js';
 import { criarBancoLoja, usarLoja, senhaTemp } from './lojas.js';
-import { r2, r3, hoje, addDias } from './util.js';
+import { r2, r3, hoje, addDias, HttpError } from './util.js';
 
 const HORA_RECRIACAO = 4;
 const FUSO = 'America/Sao_Paulo';
 
 /** A loja é a de demonstração? */
 export const ehDemo = (loja) => !!DEMO_APELIDO && String(loja?.apelido ?? '').toLowerCase() === DEMO_APELIDO;
+
+const NA_DEMO = 'Indisponível na demonstração';
+const BLOQUEADAS = [
+  [['POST'], /^\/api\/auth\/senha$/],
+  [['POST', 'PUT', 'DELETE'], /^\/api\/usuarios(\/.*)?$/],
+  [['PUT'], /^\/api\/config$/],
+  [['POST'], /^\/api\/backup\/agora$/],
+  [['GET'], /^\/api\/backup$/],
+  [['POST'], /^\/api\/vendas\/[^/]+\/nfce(\/(cancelar|consultar))?$/],
+  [['POST'], /^\/api\/fiscal\/xml\/buscar$/],
+];
+
+/** Middleware: na loja demo, recusa as rotas que mexeriam em acesso, configuração, backup ou fiscal. */
+export function bloquearNaDemo(req, _res, next) {
+  if (req.painel || !ehDemo(req.loja)) return next();
+  const p = req.path.toLowerCase().replace(/(.)\/+$/, '$1'); // as rotas do Express não diferenciam maiúsculas
+  if (BLOQUEADAS.some(([metodos, re]) => metodos.includes(req.method) && re.test(p))) return next(new HttpError(403, NA_DEMO));
+  next();
+}
 
 /** Cria a loja demo (central + banco + dados) se ainda não existir. */
 export function garantirDemo() {

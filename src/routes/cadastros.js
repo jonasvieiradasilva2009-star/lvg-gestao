@@ -4,7 +4,8 @@ import { db, sa, lerConfig, CONFIG_PADRAO } from '../db.js';
 import { gerarToken, exigir, permissoesDe, extrasDe, gerarLiberacao, LIBERACAO_SEGUNDOS, MODULOS_EXTRAS } from '../auth.js';
 import { h, falha, HttpError, num, int, idOpc, texto, umDe, r2, r3, agora, bool, validarNovaSenha } from '../util.js';
 import { fazerBackup, listarBackups, pastaBackup, validarPasta } from '../backup.js';
-import { MODO, SAAS } from '../modo.js';
+import { MODO, SAAS, DEMO_WHATSAPP } from '../modo.js';
+import { ehDemo } from '../demo.js';
 import { tocarAcesso } from '../central.js';
 
 /** CSOSN aceitos para Simples Nacional / MEI (CRT 1 e 4). */
@@ -40,9 +41,11 @@ export function rotasPublicas(r) {
   r.get('/saude', (_req, res) => res.json({ ok: true, versao: process.env.npm_package_version || null, hora: agora() }));
 
   // Nome da loja para a tela de login.
-  r.get('/loja', (_req, res) => {
+  r.get('/loja', (req, res) => {
     const cfg = lerConfig();
-    res.json({ nome: cfg.empresa_nome, fantasia: cfg.empresa_fantasia, modo: MODO });
+    // Só a loja demo ganha estes campos (faixa de demonstração na tela).
+    const demo = ehDemo(req.loja) ? { demo: true, whatsapp: DEMO_WHATSAPP || null } : {};
+    res.json({ nome: cfg.empresa_nome, fantasia: cfg.empresa_fantasia, modo: MODO, ...demo });
   });
 
   r.post(

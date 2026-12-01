@@ -8,6 +8,7 @@ import { SEGREDO } from '../auth.js';
 import { SAAS_DOMINIO, DATA_DIR } from '../modo.js';
 import { central, validarApelido, lojaPorId, listarLojas, registrarEvento } from '../central.js';
 import { criarBancoLoja, usarLoja, pastaLoja, senhaTemp } from '../lojas.js';
+import { ehDemo } from '../demo.js';
 import { podarTentativas, marcar } from './cadastros.js';
 import { h, falha, HttpError, int, texto, agora, validarNovaSenha } from '../util.js';
 
@@ -46,6 +47,12 @@ function autenticarPainel(req, _res, next) {
 const idLoja = (req) => {
   const loja = lojaPorId(int(req.params.id, 'ID', { min: 1 }));
   if (!loja) throw new HttpError(404, 'Loja não encontrada');
+  return loja;
+};
+
+/** A loja demo é gerenciada pelo próprio sistema: o painel não a suspende, nem mexe na senha ou no backup. */
+const naoDemo = (loja) => {
+  if (ehDemo(loja)) throw new HttpError(403, 'A loja de demonstração é gerenciada automaticamente');
   return loja;
 };
 
@@ -160,7 +167,7 @@ export function rotasPainel(r) {
     r.post(
       rota,
       h((req, res) => {
-        const loja = idLoja(req);
+        const loja = naoDemo(idLoja(req));
         central().prepare('UPDATE lojas SET status = ? WHERE id = ?').run(status, loja.id);
         registrarEvento(req.operador.id, loja.id, acao, loja.apelido);
         res.json({ loja: comEndereco(lojaPorId(loja.id)) });
@@ -181,7 +188,7 @@ export function rotasPainel(r) {
   r.post(
     '/lojas/:id/nova-senha-admin',
     h((req, res) => {
-      const loja = idLoja(req);
+      const loja = naoDemo(idLoja(req));
       return naLoja(loja.id, (conn) => {
         const senha = senhaTemp();
         const hash = bcrypt.hashSync(senha, 10);
@@ -216,7 +223,7 @@ export function rotasPainel(r) {
   r.get(
     '/lojas/:id/backup',
     h(async (req, res) => {
-      const loja = idLoja(req);
+      const loja = naoDemo(idLoja(req));
       const pasta = path.join(DATA_DIR, 'tmp-painel');
       fs.mkdirSync(pasta, { recursive: true });
       const temp = path.join(pasta, `backup-painel-${crypto.randomUUID()}.db`);

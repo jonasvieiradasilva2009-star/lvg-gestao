@@ -1,6 +1,6 @@
 // Loja pelo endereço: no SaaS, o Host define a loja (subdomínio) e o banco da requisição.
 import { comBanco, bancoAtual } from './db.js';
-import { SAAS, SAAS_DOMINIO } from './modo.js';
+import { SAAS, SAAS_DOMINIO, DEMO_APELIDO } from './modo.js';
 import { lojaPorApelido } from './central.js';
 import { usarLoja } from './lojas.js';
 import { HttpError } from './util.js';
@@ -26,6 +26,9 @@ export function resolverHost(req, res, next) {
     return comBanco(bancoAtual(), next, 0);
   }
   const host = hostDe(req);
+  // Domínio raiz (ou www): leva para a loja de demonstração, se houver.
+  if (DEMO_APELIDO && (host === SAAS_DOMINIO || host === 'www.' + SAAS_DOMINIO))
+    return res.redirect(302, `${req.protocol}://${DEMO_APELIDO}.${SAAS_DOMINIO}${req.originalUrl}`);
   const apelido = host.endsWith(SUFIXO) ? host.slice(0, -SUFIXO.length) : '';
   if (!apelido || apelido.includes('.')) return next(new HttpError(404, 'Endereço inválido'));
   if (apelido === 'painel') {

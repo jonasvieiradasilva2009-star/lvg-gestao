@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import bcrypt from 'bcryptjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdv-demo-'));
 process.env.MODO = 'saas';
@@ -158,4 +159,100 @@ test('proximaRecriacao', () => {
   assert.equal(proximaRecriacao(new Date('2026-12-01T13:00:00Z'), null), true);
   // 04:30 em SP; a última foi às 23:00 de ontem em SP (já hoje em UTC): conta como ontem.
   assert.equal(proximaRecriacao(new Date('2026-12-02T07:30:00Z'), '2026-12-02T02:00:00.000Z'), true);
+});
+
+// ---------- Travas da demo, /api/loja e redirecionamento ----------
+const tokenDe = async (host, login, senha) => (await ok(chamar(host, 'POST', '/api/auth/login', { login, senha }))).token;
+const MSG_DEMO = 'Indisponível na demonstração';
+
+test('trava: as rotas bloqueadas respondem 403 na demo', async () => {
+  const t = await tokenDe(D, 'demo', 'demo');
+  const rotas = [
+    ['POST', '/api/auth/senha'],
+    ['POST', '/api/usuarios'],
+    ['POST', '/API/Usuarios'],
+    ['PUT', '/api/usuarios/2'],
+    ['DELETE', '/api/usuarios/2'],
+    ['PUT', '/api/config'],
+    ['POST', '/api/backup/agora'],
+    ['GET', '/api/backup'],
+    ['POST', '/api/vendas/1/nfce'],
+    ['POST', '/api/vendas/1/nfce/cancelar'],
+    ['POST', '/api/vendas/1/nfce/consultar'],
+    ['POST', '/api/fiscal/xml/buscar'],
+  ];
+  for (const [m, rota] of rotas) {
+    const r = await chamar(D, m, rota, m === 'GET' || m === 'DELETE' ? undefined : {}, t);
+    assert.equal(r.status, 403, `${m} ${rota}`);
+    assert.equal(r.body.erro, MSG_DEMO, `${m} ${rota}`);
+  }
+});
+
+test('liberado: produto, abertura de caixa e uma venda completa passam na demo', async () => {
+  const t = await tokenDe(D, 'demo', 'demo');
+  const p = await ok(chamar(D, 'POST', '/api/produtos', { codigo: 'LIB-1', nome: 'Produto liberado', preco_venda: 7, estoque: 10 }, t));
+  await ok(chamar(D, 'POST', '/api/caixa/abrir', { valor_inicial: 50 }, t));
+  await ok(chamar(D, 'POST', '/api/vendas', { itens: [{ produto_id: p.id, quantidade: 1 }], pagamentos: [{ forma: 'DINHEIRO', valor: 7 }] }, t));
+});
+
+test('loja normal: sem trava da demo e sem demo em /api/loja', async () => {
+  const real = central().prepare("SELECT id FROM lojas WHERE apelido = 'real1'").get();
+  const uso = usarLoja(real.id);
+  try {
+    uso.conn.prepare("UPDATE usuarios SET senha_hash = ?, trocar_senha = 0 WHERE login = 'admin'").run(bcrypt.hashSync('Real-Forte-1', 10));
+  } finally {
+    uso.liberar();
+  }
+  const R = 'real1.localhost';
+  const t = await tokenDe(R, 'admin', 'Real-Forte-1');
+  const r = await chamar(R, 'PUT', '/api/config', { empresa_fantasia: 'Loja Real' }, t);
+  assert.notEqual(r.status, 403, JSON.stringify(r.body));
+  const loja = await ok(chamar(R, 'GET', '/api/loja'));
+  assert.ok(!('demo' in loja) && !('whatsapp' in loja));
+});
+
+test('/api/loja da demo traz demo e whatsapp', async () => {
+  const loja = await ok(chamar(D, 'GET', '/api/loja'));
+  assert.equal(loja.demo, true);
+  assert.equal(loja.whatsapp, '5511999999999');
+});
+
+test('redirecionamento do domínio raiz para a demo', async () => {
+  const r = await fetchSemSeguir('localhost', '/produtos?x=1');
+  assert.equal(r.status, 302);
+  assert.equal(r.location, 'http://demo.localhost/produtos?x=1');
+  assert.equal((await fetchSemSeguir('www.localhost', '/')).status, 302);
+  const aninhado = await chamar('a.b.localhost', 'GET', '/api/saude');
+  assert.equal(aninhado.status, 404);
+});
+
+/** GET sem seguir redirecionamento, devolvendo o Location. */
+function fetchSemSeguir(host, rota) {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port: porta, path: rota, headers: { Host: host } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+      })
+      .on('error', reject);
+  });
+}
+
+test('painel: ações perigosas na loja demo respondem 403', async () => {
+  central()
+    .prepare('INSERT INTO operadores (nome, email, senha_hash, ativo, trocar_senha, criado_em) VALUES (?,?,?,1,0,?)')
+    .run('Dono do SaaS', 'dono@exemplo.com', bcrypt.hashSync('Operador-Forte-1', 10), new Date().toISOString());
+  const P = 'painel.localhost';
+  const { token } = await ok(chamar(P, 'POST', '/api/painel/login', { email: 'dono@exemplo.com', senha: 'Operador-Forte-1' }));
+  for (const [m, rota] of [
+    ['POST', `/api/painel/lojas/${demoId}/suspender`],
+    ['POST', `/api/painel/lojas/${demoId}/reativar`],
+    ['POST', `/api/painel/lojas/${demoId}/nova-senha-admin`],
+    ['GET', `/api/painel/lojas/${demoId}/backup`],
+  ]) {
+    const r = await chamar(P, m, rota, m === 'POST' ? {} : undefined, token);
+    assert.equal(r.status, 403, `${m} ${rota}`);
+    assert.equal(r.body.erro, 'A loja de demonstração é gerenciada automaticamente');
+  }
+  assert.equal(central().prepare('SELECT status FROM lojas WHERE id = ?').get(demoId).status, 'ativa');
 });

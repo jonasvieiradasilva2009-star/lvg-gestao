@@ -12,7 +12,7 @@ import { rotasGestao } from './routes/gestao.js';
 import { rotasCompras } from './routes/compras.js';
 import { rotasFiscal } from './routes/fiscal.js';
 import { iniciarBackupAutomatico } from './backup.js';
-import { iniciarDemo } from './demo.js';
+import { iniciarDemo, bloquearNaDemo } from './demo.js';
 import { rotasPainel } from './routes/painel.js';
 import { resolverHost } from './tenant.js';
 import { SAAS, DATA_DIR } from './modo.js';
@@ -96,6 +96,7 @@ painel.use((_req, _res, next) => next(new HttpError(404, 'Página não encontrad
 
 // Loja pelo endereço: define req.loja (ou req.painel) e o banco da requisição.
 app.use(resolverHost);
+app.use(bloquearNaDemo);
 app.use((req, res, next) => (req.painel ? painel(req, res, next) : next()));
 
 app.use('/api/painel', semCache, rotaInexistente);
