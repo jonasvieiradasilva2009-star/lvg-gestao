@@ -171,6 +171,10 @@ O sistema faz **uma cópia por dia automaticamente** enquanto estiver ligado e g
 
 **Para restaurar:** feche o sistema, renomeie `data\pdv.db` para `pdv-antigo.db` (apague também `pdv.db-wal` e `pdv.db-shm`, se existirem), copie a cópia escolhida para `data` com o nome `pdv.db` e inicie de novo.
 
+## Cadastro de clientes
+
+O roteiro da equipe para atender um cliente novo está em [CADASTRO-DE-CLIENTES.md](CADASTRO-DE-CLIENTES.md): as informações a pedir, o cadastro no painel ou a instalação na loja, e a mensagem de boas-vindas. Para atualizar o servidor Oracle, use `publicar\atualizar-oracle.ps1`.
+
 ## Modo SaaS (várias lojas)
 
 É para quem quer **hospedar o sistema para várias lojas** no mesmo servidor. Cada loja ganha o seu endereço (`apelido.seudominio.com.br`), o seu próprio banco de dados e os seus próprios usuários, sem ver nada das outras. Um painel do dono (`painel.seudominio.com.br`) cria e controla as lojas.
